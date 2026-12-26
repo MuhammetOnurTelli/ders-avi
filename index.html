@@ -149,6 +149,7 @@ button.fork.risk,button.fork.risk:hover:enabled{background:#ffd9d4;border-color:
 <p><label>Model: <select id="gmodel" style="background:var(--card)"><option value="gemini-2.5-flash" selected>gemini-2.5-flash (Önerilen)</option><option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Hızlı)</option><option value="gemini-2.0-flash">gemini-2.0-flash</option></select></label></p>
 <p><label><input type="checkbox" id="gremember" checked style="width:auto;vertical-align:middle"> Bu tarayıcıda hatırla (işaretsizse yalnızca bu oturumda kalır)</label></p>
 <button class="main" id="gsave" type="button">Anahtarı kaydet</button>
+<button class="small" id="gtest" type="button">Bağlantıyı test et</button>
 <button class="small" id="gclear" type="button">Anahtarı sil</button>
 <p id="gmsg" role="status"></p>
 </details>
@@ -700,6 +701,16 @@ const fileToBase64=file=>new Promise((resolve,reject)=>{
   r.onerror=()=>reject(r.error||new Error('read_error'));
   r.readAsDataURL(file);
 });
+function describeErr(e){
+  if(!e)return '';
+  const k=getGeminiKey();
+  const clean=s=>{const t=String(s||'').trim();return (k?t.split(k).join('[REDACTED]'):t).slice(0,180)};
+  if(e.code==='empty')return '(Yanıt boş'+(e.message?': '+clean(e.message):'')+')';
+  if(e.code==='bad_json')return '(JSON bozuk)';
+  if(e.status)return '(HTTP '+e.status+(e.message?': '+clean(e.message):'')+')';
+  if(e.message)return '(Ağ hatası: '+clean(e.message)+')';
+  return '';
+}
 function makeGeminiSample(apiKey,model){
   const call=async(input,opts={})=>{
     const contents=typeof input==='string'
@@ -726,15 +737,23 @@ function makeGeminiSample(apiKey,model){
     }
     if(!res.ok){
       let msg='';
-      try{const ej=await res.json();msg=String(ej?.error?.message||'')}catch{}
-      if(res.status===429)throw {code:'rate_limited',status:429};
-      if(res.status===403&&/referer|referrer/i.test(msg))throw {code:'referrer',status:403};
-      if(res.status===401||res.status===403||(res.status===400&&/api[\s_]?key|API_KEY_INVALID/i.test(msg)))throw {code:'auth',status:res.status};
-      throw {code:'api_error',status:res.status};
+      try{
+        const ej=await res.json();
+        msg=String(ej?.error?.message||'');
+      }catch{
+        try{msg=(await res.text()).slice(0,180)}catch{}
+      }
+      if(res.status===429)throw {code:'rate_limited',status:429,message:msg};
+      if(res.status===403&&/referer|referrer/i.test(msg))throw {code:'referrer',status:403,message:msg};
+      if(res.status===401||res.status===403||(res.status===400&&/api[\s_]?key|API_KEY_INVALID/i.test(msg)))throw {code:'auth',status:res.status,message:msg};
+      throw {code:'api_error',status:res.status,message:msg};
     }
     const resJson=await res.json();
     const text=(resJson?.candidates?.[0]?.content?.parts||[]).filter(p=>!p?.thought).map(p=>p?.text||'').join('');
-    if(!text.trim())throw {code:'empty'};
+    if(!text.trim()){
+      const reason=resJson?.candidates?.[0]?.finishReason||resJson?.promptFeedback?.blockReason||'';
+      throw {code:'empty',message:String(reason)};
+    }
     opts.onText?.({text});
     return {text};
   };
@@ -784,6 +803,21 @@ const gtell=t=>{if($('gmsg'))$('gmsg').textContent=t};
       catch{gtell('Anahtar yalnızca bu sayfa açıkken geçerli.')}
     }
     ai=null;
+  };
+  $('gtest').onclick=async()=>{
+    const btn=$('gtest');
+    btn.disabled=true;ai=null;gtell('Bağlantı test ediliyor…');
+    try{
+      const s=await getSample();
+      if(!s){gtell('Önce Gemini API anahtarını gir.');return}
+      await s('Sadece OK yaz.');
+      gtell('Bağlantı başarılı! ('+getGeminiModel()+')');
+    }catch(e){
+      const detail=describeErr(e);
+      gtell('Test başarısız'+(detail?': '+detail:'.'));
+    }finally{
+      btn.disabled=false;
+    }
   };
   $('gclear').onclick=()=>{
     gKeyMem='';
@@ -874,7 +908,8 @@ async function load(target=part){
   }catch(e){
     if(shown)({full,part,parts}=shown);
     if(e?.code==='auth'||e?.code==='referrer'||e?.code==='unavailable'){if($('ai-box'))$('ai-box').open=true}
-    say(e?.code==='rate_limited'?'Çok sık istek gönderildi. Biraz bekleyip tekrar dene.':e?.code==='referrer'?'Bu adres Gemini API anahtarının HTTP referrer kısıtlamasına uymuyor. Google Cloud Console\'da https://muhammetonurtelli.github.io/* iznini kontrol et.':e?.code==='auth'?'Gemini API anahtarı geçersiz veya yetkisiz. Aşağıdaki "Yapay zekâ ayarı" bölümünden kontrol et.':e?.code==='unavailable'?'Yapay zekâ bağlı değil. Sayfayı claude.ai üzerinde aç ya da aşağıdaki "Yapay zekâ ayarı (Gemini API)" bölümüne kendi anahtarını gir.':'Soru üretilemedi. Bağlantını ve yapay zekâ ayarını kontrol edip tekrar dene.');
+    const detail=describeErr(e);
+    say(e?.code==='rate_limited'?'Çok sık istek gönderildi. Biraz bekleyip tekrar dene.':e?.code==='referrer'?'Bu adres Gemini API anahtarının HTTP referrer kısıtlamasına uymuyor. Google Cloud Console\'da https://muhammetonurtelli.github.io/* iznini kontrol et.':e?.code==='auth'?'Gemini API anahtarı geçersiz veya yetkisiz. Aşağıdaki "Yapay zekâ ayarı" bölümünden kontrol et.'+(detail?' '+detail:''):e?.code==='unavailable'?'Yapay zekâ bağlı değil. Sayfayı claude.ai üzerinde aç ya da aşağıdaki "Yapay zekâ ayarı (Gemini API)" bölümüne kendi anahtarını gir.':'Soru üretilemedi. Bağlantını ve yapay zekâ ayarını kontrol edip tekrar dene.'+(detail?' '+detail:''));
     if(qs?.length){const b=document.createElement('button');b.className='small';b.textContent='Önceki sorulara dön';b.onclick=()=>{say('');$('start').hidden=true;$('game').hidden=false;menu()};$('msg').append(' ',b)}
   }
   $('msg').classList.remove('wait');
