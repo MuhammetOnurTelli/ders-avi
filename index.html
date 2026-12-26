@@ -146,7 +146,7 @@ button.fork.risk,button.fork.risk:hover:enabled{background:#ffd9d4;border-color:
 <summary>Yapay zekâ ayarı (Gemini API — isteğe bağlı)</summary>
 <p><code>claude.ai</code> dışındaysan (ör. GitHub Pages), yeni soru üretmek için kendi Gemini API anahtarını girebilirsin. Anahtar dosyaya gömülmez ve yedeklere dahil edilmez.</p>
 <p><label>Gemini API anahtarı:<br><input type="password" id="gkey" autocomplete="off" spellcheck="false" placeholder="Gemini API anahtarını yapıştır" aria-label="Gemini API anahtarı" style="width:100%;background:var(--card)"></label></p>
-<p><label>Model: <select id="gmodel" style="background:var(--card)"><option value="gemini-2.5-flash" selected>gemini-2.5-flash (Önerilen)</option><option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Hızlı)</option><option value="gemini-2.0-flash">gemini-2.0-flash</option></select></label></p>
+<p><label>Model: <select id="gmodel" style="background:var(--card)"><option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Önerilen)</option><option value="gemini-3-flash-preview">gemini-3-flash-preview</option><option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option></select></label></p>
 <p><label><input type="checkbox" id="gremember" checked style="width:auto;vertical-align:middle"> Bu tarayıcıda hatırla (işaretsizse yalnızca bu oturumda kalır)</label></p>
 <button class="main" id="gsave" type="button">Anahtarı kaydet</button>
 <button class="small" id="gtest" type="button">Bağlantıyı test et</button>
@@ -663,7 +663,7 @@ async function summary(){
   }catch(e){out.textContent=e?.code==='unavailable'?'Bu özellik için Claude ortamı veya Gemini API anahtarı gerekli.':'Özet alınamadı. Biraz sonra tekrar dene.'}
 }
 let part=0,parts=1,cur='',ai,timer,key='';
-const GKEY_STORAGE='gemini_api_key',GMODEL_STORAGE='gemini_model',GMODELS=['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-2.0-flash'];
+const GKEY_STORAGE='gemini_api_key',GMODEL_STORAGE='gemini_model',GMODELS=['gemini-3.5-flash-lite','gemini-3-flash-preview','gemini-2.5-flash-lite'];
 let gKeyMem='',localProxy=null,localProxyPromise=null;
 const isLocalHost=()=>{try{return location.hostname==='127.0.0.1'||location.hostname==='localhost'}catch{return false}};
 function checkLocalProxy(){
