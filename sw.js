@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ders-avi-v3';
+const CACHE_NAME = 'ders-avi-v4';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -33,6 +33,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   const isSameOrigin = url.origin === self.location.origin;
+
+  if (isSameOrigin && url.pathname.startsWith('/api/')) return;
 
   if (isSameOrigin || request.mode === 'navigate') {
     event.respondWith(
