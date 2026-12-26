@@ -8,11 +8,7 @@ const path = require('path');
 const HOST = '127.0.0.1';
 const PORT = process.env.PORT !== undefined ? Number(process.env.PORT) : 4173;
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
-const ALLOWED_MODELS = new Set([
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash'
-]);
+const MODEL_RE = /^gemini-[a-z0-9._-]{2,64}$/i;
 
 const STATIC_FILES = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
@@ -187,7 +183,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const model = String(parsed?.model || '');
-    if (!ALLOWED_MODELS.has(model)) {
+    if (!MODEL_RE.test(model)) {
       sendJson(res, 400, { error: { message: 'Unsupported model' } });
       return;
     }
