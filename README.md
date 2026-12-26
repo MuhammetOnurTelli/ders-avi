@@ -14,3 +14,12 @@ Ders notundan soru üreten oyunlu çalışma uygulaması (PWA). Metin yapıştı
 ## Not: Yeni Soru Üretimi
 
 Kayıtlı notlar, oyunlar, günlük tekrarlar, istatistikler ve yedekleme çevrimdışı olarak çalışır. Yeni eklenen notlardan otomatik soru üretme özelliği öncelikle `window.claude.use('sample')` ortamını kullanır. `claude.ai` dışında (ör. GitHub Pages) isteğe bağlı olarak sayfadaki **Yapay zekâ ayarı (Gemini API — isteğe bağlı)** bölümünden kendi Gemini API anahtarınızı girebilirsiniz. Anahtar HTML dosyasına gömülmez, yalnızca tarayıcınızda (veya seçerseniz yalnızca o oturumda) tutulur ve yedeklere dahil edilmez.
+
+## Gemini API Anahtarı ve HTTP Referrer Kısıtlaması
+
+1. **Anahtar oluştur:** [Google AI Studio](https://aistudio.google.com/apikey) sayfasına girip **Create API key** ile yeni bir anahtar oluşturun (dilerseniz yeni bir proje seçin).
+2. **Kısıtlama ekle:** [Google Cloud Console — Credentials](https://console.cloud.google.com/apis/credentials) sayfasında oluşturduğunuz API anahtarına tıklayın:
+   - **Application restrictions** → **Websites** seçin → **Add** ile `https://muhammetonurtelli.github.io/*` adresini ekleyin.
+   - **API restrictions** → **Restrict key** seçin → yalnızca **Generative Language API**'yi işaretleyin.
+   - **Save** ile kaydedin (kısıtlamanın etkinleşmesi birkaç dakika sürebilir).
+3. **Uygulamada kullan:** [Ders Avı](https://muhammetonurtelli.github.io/ders-avi/) sayfasında **Yapay zekâ ayarı (Gemini API — isteğe bağlı)** bölümünü açıp anahtarı yapıştırın ve **Anahtarı kaydet**'e basın.
