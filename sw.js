@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ders-avi-v2';
+const CACHE_NAME = 'ders-avi-v3';
 const PRECACHE_URLS = [
   './',
   './index.html',
