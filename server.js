@@ -76,6 +76,12 @@ function readBody(req, limitBytes) {
   });
 }
 
+function redactKey(text, apiKey) {
+  const s = String(text || '');
+  if (!apiKey) return s;
+  return s.split(apiKey).join('[REDACTED]');
+}
+
 function forwardToGemini(model, bodyObj, apiKey, clientRes) {
   const payload = JSON.stringify(bodyObj);
   const options = {
@@ -91,12 +97,38 @@ function forwardToGemini(model, bodyObj, apiKey, clientRes) {
   };
 
   const upstream = https.request(options, (upRes) => {
-    const headers = {
-      'Content-Type': upRes.headers['content-type'] || 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store'
-    };
-    clientRes.writeHead(upRes.statusCode || 502, headers);
-    upRes.pipe(clientRes);
+    const status = upRes.statusCode || 502;
+    const contentType = upRes.headers['content-type'] || 'application/json; charset=utf-8';
+    const chunks = [];
+    upRes.on('data', (chunk) => chunks.push(chunk));
+    upRes.on('end', () => {
+      const buf = Buffer.concat(chunks);
+      console.log(`[gemini] model=${model} status=${status}`);
+      if (status >= 400) {
+        let errText = '';
+        try {
+          const parsed = JSON.parse(buf.toString('utf8'));
+          errText = String(parsed?.error?.message || '');
+        } catch {}
+        if (!errText) errText = buf.toString('utf8').slice(0, 250);
+        console.log(`[gemini] error: ${redactKey(errText, apiKey).slice(0, 250)}`);
+      }
+      clientRes.writeHead(status, {
+        'Content-Type': contentType,
+        'Cache-Control': 'no-store',
+        'Content-Length': buf.length
+      });
+      clientRes.end(buf);
+    });
+    upRes.on('error', (err) => {
+      const msg = redactKey(err.message, apiKey);
+      console.log(`[gemini] stream error: ${msg}`);
+      if (!clientRes.headersSent) {
+        sendJson(clientRes, 502, { error: { message: 'Upstream stream failed: ' + msg } });
+      } else {
+        clientRes.end();
+      }
+    });
   });
 
   upstream.setTimeout(120000, () => {
@@ -104,8 +136,10 @@ function forwardToGemini(model, bodyObj, apiKey, clientRes) {
   });
 
   upstream.on('error', (err) => {
+    const msg = redactKey(err.message, apiKey);
+    console.log(`[gemini] network error: ${msg}`);
     if (!clientRes.headersSent) {
-      sendJson(clientRes, 502, { error: { message: 'Upstream request failed: ' + err.message } });
+      sendJson(clientRes, 502, { error: { message: 'Upstream request failed: ' + msg } });
     } else {
       clientRes.end();
     }
