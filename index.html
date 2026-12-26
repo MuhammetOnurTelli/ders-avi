@@ -663,7 +663,23 @@ async function summary(){
 }
 let part=0,parts=1,cur='',ai,timer,key='';
 const GKEY_STORAGE='gemini_api_key',GMODEL_STORAGE='gemini_model',GMODELS=['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-2.0-flash'];
-let gKeyMem='';
+let gKeyMem='',localProxy=null,localProxyPromise=null;
+const isLocalHost=()=>{try{return location.hostname==='127.0.0.1'||location.hostname==='localhost'}catch{return false}};
+function checkLocalProxy(){
+  if(localProxyPromise)return localProxyPromise;
+  localProxyPromise=(async()=>{
+    if(!isLocalHost())return null;
+    try{
+      const res=await fetch('./api/status',{cache:'no-store'});
+      if(res.ok){
+        const d=await res.json();
+        if(d?.ok&&d.mode==='local-pc')localProxy={active:true,hasEnvKey:Boolean(d.hasEnvKey)};
+      }
+    }catch{}
+    return localProxy;
+  })();
+  return localProxyPromise;
+}
 const getGeminiKey=()=>{
   const typed=$('gkey')?.value.trim();
   if(typed)return typed;
@@ -699,8 +715,15 @@ function makeGeminiSample(apiKey,model){
     }
     const body={contents};
     if(opts.json)body.generationConfig={responseMimeType:'application/json'};
-    const url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(apiKey);
-    const res=await fetch(url,{method:'POST',referrerPolicy:'strict-origin-when-cross-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    let res;
+    if(localProxy?.active){
+      const headers={'Content-Type':'application/json'};
+      if(apiKey)headers['x-gemini-key']=apiKey;
+      res=await fetch('./api/gemini',{method:'POST',headers,body:JSON.stringify({model,body})});
+    }else{
+      const url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(apiKey);
+      res=await fetch(url,{method:'POST',referrerPolicy:'strict-origin-when-cross-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    }
     if(!res.ok){
       let msg='';
       try{const ej=await res.json();msg=String(ej?.error?.message||'')}catch{}
@@ -730,8 +753,9 @@ async function getSample(){
   if(typeof window.claude?.use==='function'){
     try{const s=await window.claude.use('sample');if(s)return s}catch{}
   }
+  await checkLocalProxy();
   const gk=getGeminiKey();
-  if(gk)return makeGeminiSample(gk,getGeminiModel());
+  if(gk||localProxy?.hasEnvKey)return makeGeminiSample(gk,getGeminiModel());
   return null;
 }
 const gtell=t=>{if($('gmsg'))$('gmsg').textContent=t};
@@ -773,6 +797,13 @@ const gtell=t=>{if($('gmsg'))$('gmsg').textContent=t};
     ai=null;
   };
   $('gkey').oninput=()=>{ai=null};
+  if(isLocalHost()){
+    checkLocalProxy().then(p=>{
+      if(!p?.active)return;
+      if(p.hasEnvKey&&!getGeminiKey())gtell('Yerel PC modu aktif (.env anahtarı hazır).');
+      else if(!getGeminiKey())gtell('Yerel PC modu aktif — anahtarını buraya yapıştırıp kaydet (CORS olmadan çalışır).');
+    });
+  }
 })();
 const hash=t=>'set:'+t.length+':'+[...t].reduce((h,c)=>(h*31+c.charCodeAt(0))|0,0);
 let full='',shown;
