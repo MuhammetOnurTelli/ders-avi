@@ -13,4 +13,4 @@ Ders notundan soru üreten oyunlu çalışma uygulaması (PWA). Metin yapıştı
 
 ## Not: Yeni Soru Üretimi
 
-Kayıtlı notlar, oyunlar, günlük tekrarlar, istatistikler ve yedekleme çevrimdışı olarak çalışır. Yeni eklenen notlardan otomatik soru üretme özelliği `window.claude.use('sample')` ortamını kullanır; Claude dışındaki tarayıcılarda bu özelliği kullanmak için küçük bir backend/API proxy bağlanması gerekir (API anahtarı doğrudan HTML içine konulmamalıdır).
+Kayıtlı notlar, oyunlar, günlük tekrarlar, istatistikler ve yedekleme çevrimdışı olarak çalışır. Yeni eklenen notlardan otomatik soru üretme özelliği öncelikle `window.claude.use('sample')` ortamını kullanır. `claude.ai` dışında (ör. GitHub Pages) isteğe bağlı olarak sayfadaki **Yapay zekâ ayarı (Gemini API — isteğe bağlı)** bölümünden kendi Gemini API anahtarınızı girebilirsiniz. Anahtar HTML dosyasına gömülmez, yalnızca tarayıcınızda (veya seçerseniz yalnızca o oturumda) tutulur ve yedeklere dahil edilmez.
