@@ -1,35 +1,35 @@
-# Ders Avı
+# Ders Avı (v2)
 
-Ders notundan soru üreten oyunlu çalışma uygulaması (PWA). Metin yapıştırılır ya da PDF/TXT/fotoğraf yüklenir; doğru cevaplarla canavar yenilir. Günlük seri, aralıklı tekrar sistemi, kavram haritası, bilgi kartları, macera modu, açık uçlu değerlendirme ve 1–4 tuşlarıyla cevaplama içerir.
+Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çalışma platformu. Çizgili defter estetiğini, mor canavar maskotunu, Türkçe arayüzü, açık/koyu temayı, **Okuma modu**nu (`data-calm`) ve `1–4` klavye kısayollarını koruyarak **IndexedDB**, **PDF sayfa aralığı / OCR**, **Sınav Simülasyonu**, **Canavar Savaşı v2**, **Macera Haritası v2**, **Ustalık Paneli** ve **Pomodoro / Sprint** sayacını ekler.
+
+## Mimari (v2 Modüler Yapı)
+
+- `index.html` — Semantik uygulama kabuğu
+- `styles/app.css` — Tema, defter estetiği, mobil görünüm ve `data-calm` yüksek kontrast stilleri
+- `js/state.js` — Ortak durum, güvenli zamanlayıcılar (`setSafeInterval` / `setSafeTimeout`), `AbortController` yaşam döngüsü ve hatırlama tahmini
+- `js/db.js` — IndexedDB (`ders-avi-v2`) + `localStorage`/bellek yedek katmanı, v1→v2 geçişi, etiketli/sabitlenen not kütüphanesi, oturum günlüğü, Yedek v2 (birleştirme/üzerine yazma + önizleme) ve JSON/Markdown/CSV (UTF-8 BOM) dışa aktarma
+- `js/audio.js` — Web Audio API dokunsal ses efektleri (`data-calm` ve `prefers-reduced-motion` uyumlu)
+- `js/ai.js` — Düzen-duyarlı PDF çıkarıcı, sayfa aralığı seçimi, isteğe bağlı kanvas OCR, Gemini/Claude istemcisi (geri çekilme/retry, `responseSchema`, JSON onarım + `salvage`) ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `order`)
+- `js/games.js` — Canavar Savaşı v2 (kalkan, Faz 2, boss uyarısı, seri çarpanı), Sınav Simülasyonu + Zayıf Halka Paketi, Macera v2 (tooltip, sis, yadigâr, rozet), Bilgi Kartları v2 (Leitner 5 kutu), Eşleştirme v2, Yıldırım, Kavram Haritası, Açık Uçlu, Öğretmen, Özet ve Konu Raporu
+- `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma), Ustalık Paneli (ısı haritası + trend SVG), Sprint sayacı, Yapay Zekâ ayarları, Tanılama paneli ve Yedek v2 arayüzü
+- `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları ve Service Worker kaydı
+- `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, loopback `Host` kontrolü ve anahtar redaksiyonu)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v8`)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 
-Google AI Studio'nun servis hesabına bağlı (`Bound account`) Gemini API anahtarlarını tarayıcı CORS ve HTTP referrer kısıtlaması olmadan PC'de uygulama gibi kullanmak için:
+Google AI Studio'nun servis hesabına bağlı (`Bound account`) Gemini API anahtarlarını CORS ve HTTP referrer kısıtlaması olmadan kullanmak için:
 
-1. [`Ders_Avi.vbs`](Ders_Avi.vbs) (veya `Ders_Avi_Baslat.cmd`) dosyasına çift tıklayın. Arka planda konsol penceresi olmadan yerel sunucu (`http://127.0.0.1:4173`) başlar ve Ders Avı ayrı bir uygulama penceresinde açılır.
-2. İlk açılışta **Yapay zekâ ayarı (Gemini API — isteğe bağlı)** bölümüne anahtarınızı yapıştırıp **Anahtarı kaydet**'e basın *(varsayılan model `gemini-3.5-flash-lite`; **Bağlantıyı test et** ile hemen doğrulayabilirsiniz)*. Dilerseniz `.env.example` dosyasını `.env` olarak kopyalayıp `GEMINI_API_KEY=...` satırına da yazabilirsiniz.
-3. Arka plandaki yerel sunucuyu kapatmak istediğinizde `Ders_Avi_Kapat.cmd` dosyasını çalıştırın.
+1. [`Ders_Avi.vbs`](Ders_Avi.vbs) (veya `Ders_Avi_Baslat.cmd`) dosyasına çift tıklayın. Arka planda konsol penceresi olmadan `http://127.0.0.1:4173` açılır ve uygulama ayrı pencerede başlar.
+2. İlk açılışta **Yapay zekâ ayarı (Gemini API — isteğe bağlı)** bölümüne anahtarınızı yapıştırıp **Anahtarı kaydet** ve **Bağlantıyı test et** butonlarına basın *(varsayılan model `gemini-3.5-flash-lite`; isteğe bağlı `.env.example` → `.env` olarak da verilebilir)*.
+3. Arka plan sunucusunu kapatmak için `Ders_Avi_Kapat.cmd` dosyasını çalıştırın.
 
-> Gereksinim: Bilgisayarda **Node.js** kurulu olmalıdır (ek `npm install` gerekmez). `.env` dosyası `.gitignore` içindedir ve GitHub'a gönderilmez. Yerel sunucu yalnızca `127.0.0.1`/`localhost` isteklerini kabul eder ve loglarda/hatalarda API anahtarlarını maskeler.
+## GitHub Pages (PWA)
 
-## Canlı Adres (GitHub Pages)
+- **Canlı Adres:** https://muhammetonurtelli.github.io/ders-avi/
+- **Android (Chrome):** Menü → **Ana ekrana ekle / Uygulamayı yükle**
+- **PC (Chrome / Edge):** Adres çubuğundaki yükleme simgesi
 
-- https://muhammetonurtelli.github.io/ders-avi/
+## v1 → v2 Veri Geçişi
 
-## Uygulama Olarak Kurulum (PWA)
-
-- **Android (Chrome):** Adresi açın, menüden **Ana ekrana ekle / Uygulamayı yükle** seçeneğine dokunun.
-- **PC (Chrome / Edge):** Adres çubuğundaki yükleme simgesine tıklayın.
-
-## Not: Yeni Soru Üretimi ve Çevrimdışı Kullanım
-
-Kayıtlı notlar, önbelleklenmiş soru setleri (`set:`), oyunlar, günlük tekrarlar, istatistikler ve yedekleme çevrimdışı olarak çalışır (`sw.js` `v7`). Yeni eklenen notlardan otomatik soru üretme özelliği öncelikle `window.claude.use('sample')` ortamını kullanır; `claude.ai` dışında isteğe bağlı olarak **Yapay zekâ ayarı (Gemini API — isteğe bağlı)** bölümünden kendi Gemini API anahtarınızı girebilirsiniz (`gemini-3.5-flash-lite`, `gemini-3-flash-preview`, `gemini-2.5-flash-lite`). Anahtar HTML dosyasına gömülmez, yalnızca tarayıcınızda (veya seçerseniz yalnızca o oturumda) tutulur ve yedeklere dahil edilmez.
-
-## Gemini API Anahtarı ve HTTP Referrer Kısıtlaması
-
-1. **Anahtar oluştur:** [Google AI Studio](https://aistudio.google.com/apikey) sayfasına girip **Create API key** ile yeni bir anahtar oluşturun.
-2. **Kısıtlama ekle (yalnızca standart / servis hesabına bağlı olmayan anahtarlar için):** [Google Cloud Console — Credentials](https://console.cloud.google.com/apis/credentials) sayfasında anahtara tıklayın:
-   - **Application restrictions** → **Websites** seçin → **Add** ile `https://muhammetonurtelli.github.io/*` adresini ekleyin.
-   - **API restrictions** → **Restrict key** seçin → yalnızca **Generative Language API**'yi işaretleyip **Save**'e basın.
-3. **Not (`Bound account`):** Google AI Studio'nun servis hesabına bağlı (`Bound account`) yeni anahtarlarında **Websites** kısıtlaması Google tarafından devre dışı bırakılır. Bu anahtarları en güvenli şekilde yukarıdaki **PC'de Masaüstü Uygulaması** (`127.0.0.1:4173`) üzerinden kullanabilirsiniz.
-4. **Uygulamada kullan:** [Ders Avı](https://muhammetonurtelli.github.io/ders-avi/) veya yerel `http://127.0.0.1:4173` penceresinde **Yapay zekâ ayarı (Gemini API — isteğe bağlı)** bölümüne anahtarı yapıştırıp **Anahtarı kaydet** ve **Bağlantıyı test et** butonlarına basın.
+Uygulama açılışında mevcut `localStorage` anahtarları (`xp`, `streak`, `folder`, `folders`, `lib*`, `wrong*`, `sr*`, `stats*`, `set:*`) otomatik olarak **IndexedDB** katmanına aktarılır. İsterseniz **Sistem tanılama** bölümündeki **Eski (v1) verileri aktar** butonuyla geçişi tekrar çalıştırabilirsiniz. API anahtarı (`gemini_api_key`) ve model seçimi asla yedeğe veya veritabanına dahil edilmez.
