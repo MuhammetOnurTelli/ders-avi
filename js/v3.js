@@ -827,8 +827,9 @@ export function formatShareDeck(title, questions, pairs = [], notePreview = '') 
     if (Array.isArray(q.oe) && q.oe.some(Boolean)) {
       out.oe = q.o.map((_, i) => String(q.oe[i] ?? '').trim().slice(0, 220));
     }
-    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 72);
+    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 96);
     if (typeof q.docName === 'string' && q.docName.trim()) out.docName = q.docName.trim().slice(0, 80);
+    if (typeof q.sourceCourseName === 'string' && q.sourceCourseName.trim()) out.sourceCourseName = q.sourceCourseName.trim().slice(0, 40);
     if (['kolay', 'orta', 'sinav'].includes(q.diff)) out.diff = q.diff;
     return out;
   });
@@ -872,8 +873,9 @@ export function parseShareDeck(rawText) {
     if (Array.isArray(q.oe) && q.oe.some((x) => String(x || '').trim())) {
       out.oe = q.o.map((_, i) => String(q.oe[i] ?? '').trim().slice(0, 220));
     }
-    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 72);
+    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 96);
     if (typeof q.docName === 'string' && q.docName.trim()) out.docName = q.docName.trim().slice(0, 80);
+    if (typeof q.sourceCourseName === 'string' && q.sourceCourseName.trim()) out.sourceCourseName = q.sourceCourseName.trim().slice(0, 40);
     if (['kolay', 'orta', 'sinav'].includes(q.diff)) out.diff = q.diff;
     return out;
   });
@@ -1011,6 +1013,7 @@ function getPaletteCommands() {
     { group: 'Modlar', label: '📊 Konu Ustalık Paneli', run: () => S.nav.dashboard() },
     { group: 'Modlar', label: '🏆 Başarımlar & Canavar Koleksiyonu', run: () => achievementsView() },
     { group: 'Araçlar', label: '📚 Soru Bankası Yöneticisi', run: () => S.nav.bankManager?.() },
+    { group: 'Araçlar', label: '📂 Doküman Seç / Ortak Ders Oluştur', run: () => S.nav.openTransfer?.(true) },
     { group: 'Araçlar', label: '🔀 Genel Ders Karması', run: () => S.nav.courseMix?.() }
   ];
   if (S.qs?.length) {

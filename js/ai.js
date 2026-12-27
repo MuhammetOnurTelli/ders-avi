@@ -548,15 +548,26 @@ export function sanitizeOptionExplanations(rawOe, optLen) {
   return aligned.some(Boolean) ? aligned : undefined;
 }
 
-export function formatDocSourceTag(docName, rawSrc = '') {
-  const shortName = String(docName || '').trim().slice(0, 38);
+export function formatDocSourceTag(docName, rawSrc = '', courseLabel = '') {
+  const shortCourse = String(courseLabel || '').trim().slice(0, 26);
+  const shortName = String(docName || '').trim().slice(0, 36);
   const src = String(rawSrc || '').trim();
-  if (!shortName) return src.slice(0, 72);
-  if (!src) return shortName;
-  if (src.toLocaleLowerCase('tr').startsWith(shortName.toLocaleLowerCase('tr'))) return src.slice(0, 72);
-  const sep = src.indexOf(' · ');
-  const tail = sep >= 0 ? src.slice(sep + 3).trim() : src;
-  return `${shortName} · ${tail}`.slice(0, 72);
+  const baseParts = [];
+  if (shortCourse) baseParts.push(shortCourse);
+  if (shortName && (!shortCourse || shortName.toLocaleLowerCase('tr') !== shortCourse.toLocaleLowerCase('tr'))) {
+    baseParts.push(shortName);
+  }
+  const pageMatch = src.match(/(Sayfa\s+\d+(?:\s*-\s*\d+)?)/i);
+  if (pageMatch) {
+    baseParts.push(pageMatch[1]);
+  } else if (src && !baseParts.some((p) => p.toLocaleLowerCase('tr') === src.toLocaleLowerCase('tr'))) {
+    const parts = src.split(' · ').map((x) => x.trim()).filter(Boolean);
+    const tail = parts[parts.length - 1];
+    if (tail && !baseParts.some((p) => p.toLocaleLowerCase('tr') === tail.toLocaleLowerCase('tr'))) {
+      baseParts.push(tail);
+    }
+  }
+  return baseParts.join(' · ').slice(0, 96);
 }
 
 export function extractChunkPageTag(chunkText) {
@@ -585,7 +596,7 @@ export function tidy(data, { maxTopics = 4, maxPairs = 12 } = {}) {
           ? x.items.map((it) => String(it ?? '').trim()).filter(Boolean).slice(0, 5)
           : null;
       const oe = sanitizeOptionExplanations(x.oe, Array.isArray(o) ? o.length : 0);
-      const src = typeof x.src === 'string' && x.src.trim() ? x.src.trim().slice(0, 72) : '';
+      const src = typeof x.src === 'string' && x.src.trim() ? x.src.trim().slice(0, 96) : '';
       const diff = ['kolay', 'orta', 'sinav'].includes(x.diff) ? x.diff : '';
       const out = {
         q,
@@ -948,11 +959,18 @@ export async function rebuildCoursePool(folder = S.folder) {
     else if (completedChunks > 0 || qArr.length > 0) status = 'partial';
     else pendingDocs++;
 
+    const originCourseId = doc.sourceCourseId !== undefined ? doc.sourceCourseId : (doc.folder || '');
+    const originCourseName = doc.sourceCourseName || (doc.folder || 'Genel');
+    const activeCourseName = folder || 'Genel';
+    const isCrossCourse = Boolean(doc.sourceCourseName && originCourseName !== activeCourseName);
+
     const taggedQs = qArr.filter(validQuestion).map((q) => ({
       ...q,
       docId: doc.id,
       docName: doc.title,
-      src: formatDocSourceTag(doc.title, q.src),
+      sourceCourseId: originCourseId,
+      sourceCourseName: originCourseName,
+      src: formatDocSourceTag(doc.title, q.src, isCrossCourse ? originCourseName : ''),
       b: q.b || doc.hash
     }));
     allQs.push(...taggedQs);

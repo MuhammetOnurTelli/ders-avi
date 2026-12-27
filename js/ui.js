@@ -6,7 +6,8 @@
 
 import { S, $, say, el, resetView } from './state.js';
 import {
-  loadFolderState, updateNote, renameDocument, moveDocumentToCourse, deleteNote, listNotes,
+  loadFolderState, updateNote, renameDocument, moveDocumentToCourse, moveDocumentsToCourse,
+  copyDocumentsToCourse, deleteNote, listNotes, listAllNotes, listAllSets,
   kvSet, currentStreak, saveCourseMeta, getStorageEstimate, formatBytes,
   exportBackupV2, inspectBackup, applyBackup,
   formatDeckJSON, formatDeckMarkdown, formatDeckCSV, triggerDownload
@@ -256,7 +257,24 @@ export function showLib() {
 
   const head = el('div', '', 'mon-head', box);
   el('h2', S.lib.length ? `Ders Kütüphanesi (${S.lib.length} doküman)` : 'Ders Kütüphanesi', '', head);
-  renderQuotaBadge(head);
+  const headRight = el('div', '', 'row', head);
+  headRight.style.margin = '0';
+  const selToggle = el('button', selectMode ? '✓ Seçim modunu kapat' : '☑ Seçim modu', selectMode ? 'main' : 'small', headRight);
+  selToggle.type = 'button';
+  selToggle.setAttribute('aria-pressed', String(selectMode));
+  selToggle.onclick = () => {
+    selectMode = !selectMode;
+    if (!selectMode) selectedDocIds.clear();
+    showLib();
+  };
+  const crossBtn = el('button', '📂 Tüm derslerden seç / Ortak Ders', 'small', headRight);
+  crossBtn.type = 'button';
+  crossBtn.onclick = () => openTransferModal(true);
+  renderQuotaBadge(headRight);
+
+  if (selectMode && S.lib.length) {
+    renderBulkBar(box);
+  }
 
   if (!S.lib.length) {
     el('p', 'Bu derste henüz kayıtlı doküman yok. Yukarıdan PDF, TXT, MD, fotoğraf yükle veya not yapıştırıp kaydet — her doküman kalıcı olarak bu derste saklanır.', 'hint', box);
@@ -310,6 +328,92 @@ export function showLib() {
 const DOC_TYPE_LABEL = { pdf: 'PDF', txt: 'TXT', md: 'MD', image: 'OCR', note: 'NOT' };
 const previewOpenIds = new Set();
 const moveOpenIds = new Set();
+let selectMode = false;
+const selectedDocIds = new Set();
+
+function renderBulkBar(parent) {
+  const bar = el('div', '', 'bulk-bar', parent);
+  const selectedDocs = (S.lib || []).filter((d) => selectedDocIds.has(d.id));
+  const srcCourses = [...new Set(selectedDocs.map((d) => d.sourceCourseName || d.folder || 'Genel'))];
+
+  const top = el('div', '', 'row', bar);
+  el('strong', `${selectedDocs.length} doküman seçildi`, 'mono', top);
+  srcCourses.forEach((c) => el('span', c, 'pill active', top));
+  const allBtn = el('button', 'Tümünü seç', 'small', top);
+  allBtn.type = 'button';
+  allBtn.onclick = () => { (S.lib || []).forEach((d) => selectedDocIds.add(d.id)); showLib(); };
+  const clrBtn = el('button', 'Temizle', 'small', top);
+  clrBtn.type = 'button';
+  clrBtn.onclick = () => { selectedDocIds.clear(); showLib(); };
+
+  const actRow = el('div', '', 'row', bar);
+  const tSel = document.createElement('select');
+  tSel.className = 'small-sel';
+  tSel.setAttribute('aria-label', 'Hedef ders');
+  ['', ...(S.folders || [])].forEach((f) => {
+    if (f === S.folder) return;
+    const o = document.createElement('option');
+    o.value = f;
+    o.textContent = f || 'Genel';
+    tSel.append(o);
+  });
+  actRow.append(tSel);
+
+  const runBulk = async (kind, targetName, shouldSwitch = false) => {
+    const ids = [...selectedDocIds];
+    if (!ids.length) return say('Önce en az bir doküman seç.');
+    if (!String(targetName || '').trim() && targetName !== '') return say('Geçerli bir hedef ders adı gir.');
+    const res = kind === 'copy'
+      ? await copyDocumentsToCourse(ids, targetName)
+      : await moveDocumentsToCourse(ids, targetName);
+    const doneCount = kind === 'copy' ? res.copied.length : res.moved.length;
+    const skipCount = res.skipped.length;
+    selectedDocIds.clear();
+    selectMode = false;
+    showFolders();
+    const label = res.targetFolder || 'Genel';
+    say(`${doneCount} doküman "${label}" dersine ${kind === 'copy' ? 'kopyalandı' : 'taşındı'}` + (skipCount ? ` (${skipCount} zaten mevcuttu/atlandı).` : '.'));
+    if (shouldSwitch && res.targetFolder !== S.folder) {
+      await openFolder(res.targetFolder);
+    } else {
+      await rebuildCoursePool(S.folder);
+      showLib();
+    }
+  };
+
+  if (tSel.children.length) {
+    const cp = el('button', 'Hedef derse kopyala', 'main', actRow);
+    cp.type = 'button';
+    cp.disabled = !selectedDocs.length;
+    cp.onclick = () => runBulk('copy', tSel.value, false);
+    const mv = el('button', 'Hedef derse taşı', 'small', actRow);
+    mv.type = 'button';
+    mv.disabled = !selectedDocs.length;
+    mv.onclick = () => runBulk('move', tSel.value, false);
+  }
+
+  const crRow = el('div', '', 'bulk-create-row', bar);
+  const newIn = document.createElement('input');
+  newIn.type = 'text';
+  newIn.maxLength = 30;
+  newIn.placeholder = '+ Yeni ortak ders adı (ör. Vize Karması)';
+  newIn.setAttribute('aria-label', 'Yeni ortak ders adı');
+  const swLbl = document.createElement('label');
+  swLbl.className = 'hint check-lbl';
+  const swChk = document.createElement('input');
+  swChk.type = 'checkbox';
+  swChk.checked = true;
+  swLbl.append(swChk, ' Hedefe geç');
+  const newCp = el('button', 'Oluştur & Kopyala', 'main', crRow);
+  newCp.type = 'button';
+  newCp.disabled = !selectedDocs.length;
+  newCp.onclick = () => { if (!newIn.value.trim()) return say('Yeni ortak ders adını yaz.'); runBulk('copy', newIn.value.trim(), swChk.checked); };
+  const newMv = el('button', 'Oluştur & Taşı', 'small', crRow);
+  newMv.type = 'button';
+  newMv.disabled = !selectedDocs.length;
+  newMv.onclick = () => { if (!newIn.value.trim()) return say('Yeni ortak ders adını yaz.'); runBulk('move', newIn.value.trim(), swChk.checked); };
+  crRow.prepend(newIn, swLbl);
+}
 
 function renderNoteList(container) {
   container.textContent = '';
@@ -333,9 +437,23 @@ function renderNoteList(container) {
   }
 
   filtered.forEach((n) => {
+    const isSel = selectedDocIds.has(n.id);
     const card = document.createElement('div');
-    card.className = 'note-card' + (n.pinned ? ' pinned' : '');
+    card.className = 'note-card' + (n.pinned ? ' pinned' : '') + (isSel ? ' selected' : '');
     const titleRow = el('div', '', 'doc-title-row', card);
+    if (selectMode) {
+      const chkWrap = el('label', '', 'doc-check-wrap', titleRow);
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = isSel;
+      chk.setAttribute('aria-label', `${n.title || 'Doküman'} seç`);
+      chk.onchange = () => {
+        if (chk.checked) selectedDocIds.add(n.id);
+        else selectedDocIds.delete(n.id);
+        showLib();
+      };
+      chkWrap.append(chk);
+    }
     const tBtn = el('button', (n.pinned ? '📌 ' : '') + (n.title || 'Doküman'), 'note-title', titleRow);
     tBtn.type = 'button';
     tBtn.onclick = () => {
@@ -358,6 +476,9 @@ function renderNoteList(container) {
     if (n.pageCount) el('span', `${n.pageCount} sayfa`, 'pill', meta);
     el('span', (n.words || 0) + ' kelime', 'pill', meta);
     if (n.fileSize) el('span', formatBytes(n.fileSize), 'pill', meta);
+    if (n.sourceCourseName && n.sourceCourseName !== (S.folder || 'Genel')) {
+      el('span', `↗ Kaynak: ${n.sourceCourseName}`, 'pill src-pill', meta);
+    }
     el('span', new Date(n.updatedAt || n.createdAt || Date.now()).toLocaleDateString('tr-TR'), 'pill', meta);
     (n.tags || []).forEach((t) => el('span', '#' + t, 'pill', meta));
     card.append(meta);
@@ -492,6 +613,8 @@ export async function openFolder(name) {
   S.asked = new Set();
   S.libQuery = '';
   S.libTag = '';
+  selectMode = false;
+  selectedDocIds.clear();
   await loadFolderState(name);
   await rebuildCoursePool(name);
   $('game').hidden = true;
@@ -741,5 +864,208 @@ export function initBackupUI() {
     } catch {
       tell('Geri yükleme başarısız oldu.');
     }
+  };
+}
+
+// === Cross-Course Document Picker & Bulk Transfer Modal ("Ortak Ders") ===
+let transferPrevFocus = null;
+let transferAllCourses = true;
+let transferDocs = [];
+const transferSelected = new Set();
+
+function renderTransferTargets() {
+  const sel = $('tr-target');
+  if (!sel) return;
+  const prev = sel.value;
+  sel.textContent = '';
+  ['', ...(S.folders || [])].forEach((f) => {
+    const o = document.createElement('option');
+    o.value = f;
+    o.textContent = f || 'Genel';
+    o.selected = f === prev;
+    sel.append(o);
+  });
+}
+
+function renderTransferCourseFilter() {
+  const sel = $('tr-course-filter');
+  if (!sel) return;
+  const prev = sel.value;
+  sel.textContent = '';
+  const allOpt = document.createElement('option');
+  allOpt.value = '__all__';
+  allOpt.textContent = 'Tüm dersler';
+  sel.append(allOpt);
+  ['', ...(S.folders || [])].forEach((f) => {
+    const o = document.createElement('option');
+    o.value = f;
+    o.textContent = f || 'Genel';
+    sel.append(o);
+  });
+  sel.value = prev || '__all__';
+  sel.disabled = !transferAllCourses;
+}
+
+function getFilteredTransferDocs() {
+  const q = String($('tr-search')?.value || '').trim().toLocaleLowerCase('tr');
+  const cFilter = $('tr-course-filter')?.value ?? '__all__';
+  return transferDocs.filter((d) => {
+    if (!transferAllCourses && (d.folder || '') !== (S.folder || '')) return false;
+    if (transferAllCourses && cFilter !== '__all__' && (d.folder || '') !== cFilter) return false;
+    if (q) {
+      const hay = `${d.title || ''} ${d.folder || 'Genel'} ${d.sourceCourseName || ''} ${(d.tags || []).join(' ')}`.toLocaleLowerCase('tr');
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function paintTransferList() {
+  const list = $('transfer-list');
+  if (!list) return;
+  const filtered = getFilteredTransferDocs();
+  list.textContent = '';
+
+  const selDocs = transferDocs.filter((d) => transferSelected.has(d.id));
+  const srcCourses = [...new Set(selDocs.map((d) => d.sourceCourseName || d.folder || 'Genel'))];
+  if ($('tr-sel-summary')) $('tr-sel-summary').textContent = `${selDocs.length} doküman seçildi`;
+  if ($('tr-source-badges')) {
+    $('tr-source-badges').textContent = '';
+    srcCourses.forEach((c) => el('span', c, 'pill active', $('tr-source-badges')));
+  }
+  const hasSel = selDocs.length > 0;
+  ['tr-copy', 'tr-move', 'tr-new-copy', 'tr-new-move'].forEach((id) => {
+    if ($(id)) $(id).disabled = !hasSel;
+  });
+
+  if (!filtered.length) {
+    el('p', 'Gösterilecek doküman bulunamadı.', 'hint', list);
+    return;
+  }
+  filtered.forEach((d) => {
+    const row = document.createElement('label');
+    row.className = 'transfer-item' + (transferSelected.has(d.id) ? ' selected' : '');
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.checked = transferSelected.has(d.id);
+    chk.onchange = () => {
+      if (chk.checked) transferSelected.add(d.id);
+      else transferSelected.delete(d.id);
+      paintTransferList();
+    };
+    const info = document.createElement('div');
+    info.className = 'transfer-item-info';
+    el('strong', d.title || 'Doküman', '', info);
+    const meta = el('div', '', 'note-meta', info);
+    el('span', d.folder || 'Genel', 'pill active', meta);
+    if (d.sourceCourseName && d.sourceCourseName !== (d.folder || 'Genel')) {
+      el('span', `↗ ${d.sourceCourseName}`, 'pill src-pill', meta);
+    }
+    el('span', `${d._qCount || 0} soru`, 'pill', meta);
+    if (d.pageCount) el('span', `${d.pageCount} sayfa`, 'pill', meta);
+    row.append(chk, info);
+    list.append(row);
+  });
+}
+
+export async function openTransferModal(allCourses = true) {
+  const dlg = $('transfer-modal');
+  if (!dlg) return;
+  transferPrevFocus = document.activeElement;
+  transferAllCourses = Boolean(allCourses);
+  transferSelected.clear();
+  selectedDocIds.forEach((id) => transferSelected.add(id));
+
+  const [docs, sets] = await Promise.all([listAllNotes(), listAllSets()]);
+  const setMap = new Map(sets.filter((r) => r?.id?.startsWith('set:doc:')).map((r) => [r.id.slice(8), r.data]));
+  transferDocs = docs.map((d) => ({
+    ...d,
+    _qCount: Array.isArray(setMap.get(d.id)?.s) ? setMap.get(d.id).s.length : (d.qCount || 0)
+  }));
+
+  if ($('tr-scope-cur')) $('tr-scope-cur').setAttribute('aria-pressed', String(!transferAllCourses));
+  if ($('tr-scope-all')) $('tr-scope-all').setAttribute('aria-pressed', String(transferAllCourses));
+  if ($('tr-search')) $('tr-search').value = '';
+  if ($('tr-new-name')) $('tr-new-name').value = '';
+  if ($('transfer-msg')) $('transfer-msg').textContent = '';
+
+  renderTransferCourseFilter();
+  renderTransferTargets();
+  paintTransferList();
+  dlg.hidden = false;
+  $('tr-search')?.focus();
+}
+
+export function closeTransferModal() {
+  const dlg = $('transfer-modal');
+  if (!dlg || dlg.hidden) return;
+  dlg.hidden = true;
+  if (transferPrevFocus?.focus) {
+    try { transferPrevFocus.focus(); } catch {}
+  }
+  transferPrevFocus = null;
+}
+
+export function initTransferModal() {
+  const dlg = $('transfer-modal');
+  if (!dlg) return;
+  if ($('transfer-close')) $('transfer-close').onclick = closeTransferModal;
+  dlg.onclick = (e) => { if (e.target === dlg) closeTransferModal(); };
+  if ($('tr-scope-cur')) $('tr-scope-cur').onclick = () => {
+    transferAllCourses = false;
+    $('tr-scope-cur').setAttribute('aria-pressed', 'true');
+    $('tr-scope-all')?.setAttribute('aria-pressed', 'false');
+    renderTransferCourseFilter();
+    paintTransferList();
+  };
+  if ($('tr-scope-all')) $('tr-scope-all').onclick = () => {
+    transferAllCourses = true;
+    $('tr-scope-all').setAttribute('aria-pressed', 'true');
+    $('tr-scope-cur')?.setAttribute('aria-pressed', 'false');
+    renderTransferCourseFilter();
+    paintTransferList();
+  };
+  if ($('tr-search')) $('tr-search').oninput = paintTransferList;
+  if ($('tr-course-filter')) $('tr-course-filter').onchange = paintTransferList;
+  if ($('tr-select-all')) $('tr-select-all').onclick = () => {
+    getFilteredTransferDocs().forEach((d) => transferSelected.add(d.id));
+    paintTransferList();
+  };
+  if ($('tr-clear')) $('tr-clear').onclick = () => { transferSelected.clear(); paintTransferList(); };
+
+  const execTransfer = async (kind, targetName, shouldSwitch = false) => {
+    const ids = [...transferSelected];
+    if (!ids.length) { if ($('transfer-msg')) $('transfer-msg').textContent = 'Önce en az bir doküman seç.'; return; }
+    const res = kind === 'copy'
+      ? await copyDocumentsToCourse(ids, targetName)
+      : await moveDocumentsToCourse(ids, targetName);
+    const doneCount = kind === 'copy' ? res.copied.length : res.moved.length;
+    const label = res.targetFolder || 'Genel';
+    const msg = `${doneCount} doküman "${label}" dersine ${kind === 'copy' ? 'kopyalandı' : 'taşındı'}` + (res.skipped.length ? ` (${res.skipped.length} atlandı).` : '.');
+    transferSelected.clear();
+    selectedDocIds.clear();
+    selectMode = false;
+    showFolders();
+    closeTransferModal();
+    say(msg);
+    if (shouldSwitch) {
+      await openFolder(res.targetFolder);
+    } else {
+      await rebuildCoursePool(S.folder);
+      showLib();
+    }
+  };
+
+  if ($('tr-copy')) $('tr-copy').onclick = () => execTransfer('copy', $('tr-target')?.value ?? '', Boolean($('tr-switch')?.checked));
+  if ($('tr-move')) $('tr-move').onclick = () => execTransfer('move', $('tr-target')?.value ?? '', Boolean($('tr-switch')?.checked));
+  if ($('tr-new-copy')) $('tr-new-copy').onclick = () => {
+    const name = $('tr-new-name')?.value.trim();
+    if (!name) { if ($('transfer-msg')) $('transfer-msg').textContent = 'Önce yeni ortak ders adını yaz.'; return; }
+    execTransfer('copy', name, Boolean($('tr-switch')?.checked));
+  };
+  if ($('tr-new-move')) $('tr-new-move').onclick = () => {
+    const name = $('tr-new-name')?.value.trim();
+    if (!name) { if ($('transfer-msg')) $('transfer-msg').textContent = 'Önce yeni ortak ders adını yaz.'; return; }
+    execTransfer('move', name, Boolean($('tr-switch')?.checked));
   };
 }

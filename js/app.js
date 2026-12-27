@@ -7,7 +7,11 @@ import {
   splitNote, COVERAGE_PRESETS, rebuildCoursePool, indexDocument, indexCourseDocuments, setGenProgress
 } from './ai.js';
 import { menu, round, report, reloadPart, exam } from './games.js';
-import { showLib, showFolders, openFolder, initAIPanel, initBackupUI, initSettingsDrawer, openSettingsDrawer, closeSettingsDrawer } from './ui.js';
+import {
+  showLib, showFolders, openFolder, initAIPanel, initBackupUI,
+  initSettingsDrawer, openSettingsDrawer, closeSettingsDrawer,
+  initTransferModal, openTransferModal, closeTransferModal
+} from './ui.js';
 import { dashboard, initSprintTimer, initDiagnostics, refreshDiagnostics } from './analytics.js';
 import { isMuted, setMuted, playSound } from './audio.js';
 import { getTopicMastery, getAutoExpandOE, setAutoExpandOE } from './sr.js';
@@ -43,7 +47,8 @@ registerNav({
   courseMix: courseMixQuiz,
   rebuildCoursePool,
   indexDoc: indexDocument,
-  indexCourse: indexCourseDocuments
+  indexCourse: indexCourseDocuments,
+  openTransfer: openTransferModal
 });
 
 function counted() {
@@ -423,6 +428,11 @@ function bindEvents() {
       if (e.key === 'Escape') { e.preventDefault(); closeSettingsDrawer(); }
       return;
     }
+    const transferOpen = $('transfer-modal') && !$('transfer-modal').hidden;
+    if (transferOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeTransferModal(); }
+      return;
+    }
     const paletteOpen = $('cmd-palette') && !$('cmd-palette').hidden;
     if (paletteOpen) return;
     if (e.ctrlKey || e.metaKey || e.altKey || $('game').hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -461,6 +471,7 @@ async function boot() {
   bindEvents();
   initAccentTheme();
   initCommandPalette();
+  initTransferModal();
   initSettingsDrawer();
   initSprintTimer();
   initAIPanel();

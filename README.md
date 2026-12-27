@@ -17,12 +17,12 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 - `js/v3.js` — Sınav Takvimi, Son 24 Saat Hızlı Tekrar, Feynman Modu, Kör Nokta Avcısı, Başarımlar & Canavar Koleksiyonu, tema seçici, `.dersavi.json` deste paylaşımı/içe aktarma, yazdırma ve Komut Paleti (`Ctrl+K` / `Cmd+K`)
 - `js/bank.js` — Soru Bankası Yöneticisi (arama, konu/yıldız filtresi, düzenle/sil/yıldızla, yapay zekâ olmadan manuel soru/kavram ekleme) ve notlar arası **Genel Ders Karması** sınavı
 - `js/games.js` — Her cevaplanan soruda (doğru ya da yanlış) **şık kutusunun hemen altında anlık açıklama paneli (`renderAnswerExplainBox`)** — karar rozeti, neden doğru/yanlış, kaynak etiketi (`Not.pdf · Sayfa 12`), karıştırma-güvenli `oe` paneli (`E` kısayolu) ve eski sorularda tek tıkla **"✨ Diğer şıkları AI ile açıkla"**; Canavar Savaşı v3, Macera v3 (`meet` + `mystery`), Sınav Simülasyonu v3 (anlık açıklama + Soru Bazlı İnceleme), Bilgi Kartları v3, Eşleştirme v3, Yıldırım v3 (sonunda inceleme kartları), Kavram Haritası v3, Açık Uçlu v3 ve Öğretmen v3
-- `js/ui.js` — Kütüphane v2, Ders Panosu (özel simge, günlük hedef SVG halkası, Genel Ders Karması, Soru Bankası), Ayarlar çekmecesi ve Yedek v2 arayüzü
+- `js/ui.js` — Kütüphane v2 (**Seçim modu**, toplu **Hedef derse kopyala / taşı**, **+ Yeni ortak ders oluştur ve aktar** ve tüm derslerde arayan **Ortak Ders seçici penceresi**), Ders Panosu (özel simge, günlük hedef SVG halkası, Genel Ders Karması, Soru Bankası), Ayarlar çekmecesi ve Yedek v2 arayüzü
 - `js/analytics.js` — Konu Ustalık Paneli (KPI kartları, tıklanabilir ısı haritası, SVG ustalık çubukları, oturum trend grafiği), kalıcı Pomodoro/Sprint sayacı ve Sistem tanılama paneli
 - `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`Ctrl+K`/`Cmd+K`, `1–4`, `Space`/`Enter`, `E` şık açıklamaları / sınav güveni, `K`/`B`, `Esc`) ve Service Worker kaydı
 - `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi — **22** rota, loopback `Host` kontrolü ve anahtar redaksiyonu)
 - `manifest.webmanifest` — PWA tanımı (`any` + `maskable` ikonlar, `orientation: any`, göreli `./` yolları)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v18`, **21** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v19`, **21** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

@@ -100,7 +100,8 @@ export function menu() {
     (S.lib || []).forEach((d) => {
       const o = document.createElement('option');
       o.value = d.id;
-      o.textContent = `${d.title} (${d.qCount || 0})`;
+      const origin = d.sourceCourseName && d.sourceCourseName !== (S.folder || 'Genel') ? ` [${d.sourceCourseName}]` : '';
+      o.textContent = `${d.title}${origin} (${d.qCount || 0})`;
       o.selected = d.id === S.filterDocId;
       docSel.append(o);
     });
@@ -651,6 +652,25 @@ export function renderAnswerExplainBox({
       compact: true,
       hideLegacyAi: true
     });
+
+    const canOnlyDoc = Boolean(q.docId && S.filterDocId !== q.docId && (S.lib?.length || 0) > 1);
+    const canOpenOrigin = Boolean(q.sourceCourseId !== undefined && q.sourceCourseId !== (S.folder || ''));
+    if (canOnlyDoc || canOpenOrigin) {
+      const jumpRow = el('div', '', 'explain-jump-row', box);
+      if (canOnlyDoc) {
+        const onlyBtn = el('button', '📄 Sadece bu doküman', 'small', jumpRow);
+        onlyBtn.type = 'button';
+        onlyBtn.onclick = () => {
+          applyCourseFilter({ docId: q.docId, topic: '' });
+          round(S.qs, 4, 1, q.docName || 'Doküman', 'golem');
+        };
+      }
+      if (canOpenOrigin) {
+        const origBtn = el('button', `📁 Kaynak dersi aç (${q.sourceCourseName || 'Genel'})`, 'small', jumpRow);
+        origBtn.type = 'button';
+        origBtn.onclick = () => S.nav.openFolder?.(q.sourceCourseId);
+      }
+    }
   };
 
   paintBox();

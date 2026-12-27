@@ -215,6 +215,46 @@
   </div>
 </div>
 
+<div id="transfer-modal" class="cmd-backdrop" hidden role="dialog" aria-modal="true" aria-label="Doküman Seç ve Ortak Derse Aktar">
+  <div class="cmd-modal transfer-modal">
+    <div class="drawer-head">
+      <h2>Dokümanları Seç & Ortak Derse Aktar</h2>
+      <button id="transfer-close" class="small" type="button" aria-label="Kapat">Esc</button>
+    </div>
+    <div class="transfer-body">
+      <div class="row">
+        <button id="tr-scope-cur" class="small" type="button" aria-pressed="false">Aktif Ders</button>
+        <button id="tr-scope-all" class="small" type="button" aria-pressed="true">Tüm Derslerde Ara / Seç</button>
+        <select id="tr-course-filter" class="small-sel" aria-label="Kaynak ders filtresi"></select>
+        <input id="tr-search" type="search" placeholder="Doküman ara…" aria-label="Doküman ara" style="flex:1;min-width:140px">
+      </div>
+      <div class="row">
+        <button id="tr-select-all" class="small" type="button">Tümünü seç</button>
+        <button id="tr-clear" class="small" type="button">Temizle</button>
+        <span id="tr-sel-summary" class="hint mono">0 doküman seçildi</span>
+        <div id="tr-source-badges" class="tag-bar" style="margin:0"></div>
+      </div>
+      <div id="transfer-list" class="transfer-list" role="group" aria-label="Seçilebilir dokümanlar"></div>
+      <div class="transfer-foot">
+        <div class="row">
+          <label class="hint">Hedef ders:
+            <select id="tr-target" class="small-sel" aria-label="Hedef ders"></select>
+          </label>
+          <button id="tr-copy" class="main" type="button">Hedef derse kopyala</button>
+          <button id="tr-move" class="small" type="button">Hedef derse taşı</button>
+        </div>
+        <div class="bulk-create-row">
+          <input id="tr-new-name" type="text" maxlength="30" placeholder="+ Yeni ortak ders (ör. Vize Karması)" aria-label="Yeni ortak ders adı">
+          <label class="hint check-lbl"><input id="tr-switch" type="checkbox" checked> Aktarım sonrası hedef derse geç</label>
+          <button id="tr-new-copy" class="main" type="button">Oluştur & Kopyala</button>
+          <button id="tr-new-move" class="small" type="button">Oluştur & Taşı</button>
+        </div>
+        <p id="transfer-msg" class="hint" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="cmd-palette" class="cmd-backdrop" hidden role="dialog" aria-modal="true" aria-label="Komut Paleti">
   <div class="cmd-modal">
     <div class="cmd-head">

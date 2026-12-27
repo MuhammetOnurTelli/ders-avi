@@ -249,6 +249,17 @@ export async function getNoteById(id) {
   return memStore.notes.get(id) || null;
 }
 
+export async function ensureCourseExists(rawName) {
+  const clean = String(rawName || '').trim().slice(0, 30);
+  if (!clean || clean === 'Genel') return '';
+  if (!Array.isArray(S.folders)) S.folders = [];
+  if (!S.folders.includes(clean)) {
+    S.folders = [...S.folders, clean];
+    await kvSet('folders', S.folders);
+  }
+  return clean;
+}
+
 export async function saveDocument({
   text,
   title = '',
@@ -265,7 +276,10 @@ export async function saveDocument({
   qCount = 0,
   pCount = 0,
   indexedChunks = 0,
-  totalChunks = 0
+  totalChunks = 0,
+  sourceCourseId = undefined,
+  sourceCourseName = undefined,
+  sourceDocId = undefined
 }) {
   const cleanText = String(text || '').trim();
   if (!cleanText) return { note: null, duplicate: false };
@@ -317,6 +331,9 @@ export async function saveDocument({
         totalChunks: totalChunks || (chunkArr ? chunkArr.length : 0),
         tags: normalizeTags(tags),
         pinned: Boolean(pinned),
+        ...(sourceCourseId !== undefined ? { sourceCourseId: String(sourceCourseId || '') } : {}),
+        ...(sourceCourseName !== undefined ? { sourceCourseName: String(sourceCourseName || '') } : {}),
+        ...(sourceDocId !== undefined ? { sourceDocId: String(sourceDocId || '') } : {}),
         createdAt: now,
         updatedAt: now
       };
@@ -379,20 +396,135 @@ export async function renameDocument(id, newTitle) {
   return note;
 }
 
-export async function moveDocumentToCourse(id, targetFolder) {
-  const note = await getNoteById(id);
-  if (!note) return null;
-  const oldFolder = note.folder || '';
-  const newFolder = String(targetFolder || '');
-  if (oldFolder === newFolder) return note;
-  const updated = await updateNote(id, { folder: newFolder });
-  const sKey = docSetKey(id);
-  const existingSet = await getSet(sKey);
-  if (existingSet && typeof existingSet === 'object') {
-    await putSet(sKey, { ...existingSet, folder: newFolder });
+export async function copyDocumentsToCourse(docIds, targetFolderRaw) {
+  const target = await ensureCourseExists(targetFolderRaw);
+  const ids = [...new Set((Array.isArray(docIds) ? docIds : []).filter(Boolean))];
+  const existingInTarget = await listNotes(target);
+  const existingHashes = new Set(existingInTarget.map((d) => d.hash).filter(Boolean));
+  const existingSourceIds = new Set(existingInTarget.map((d) => d.sourceDocId || d.id).filter(Boolean));
+  const copied = [];
+  const skipped = [];
+
+  for (const docId of ids) {
+    const orig = await getNoteById(docId);
+    if (!orig) { skipped.push({ id: docId, reason: 'missing' }); continue; }
+    const originId = orig.sourceDocId || orig.id;
+    const originCourseId = orig.sourceCourseId !== undefined ? orig.sourceCourseId : (orig.folder || '');
+    const originCourseName = orig.sourceCourseName || (orig.folder || 'Genel');
+    if ((orig.folder || '') === target || existingSourceIds.has(originId) || (orig.hash && existingHashes.has(orig.hash))) {
+      skipped.push({ id: docId, title: orig.title, reason: 'duplicate' });
+      continue;
+    }
+
+    const now = Date.now();
+    const cloneId = 'n:' + now + ':' + Math.random().toString(36).slice(2, 7) + copied.length;
+    const clone = {
+      ...orig,
+      id: cloneId,
+      folder: target,
+      pinned: false,
+      sourceCourseId: originCourseId,
+      sourceCourseName: originCourseName,
+      sourceDocId: originId,
+      createdAt: now,
+      updatedAt: now
+    };
+    memStore.notes.set(clone.id, clone);
+    if (idb) {
+      try { await idbOp('notes', 'readwrite', (s) => s.put(clone)); }
+      catch (e) { if (isQuotaError(e)) throw quotaErr(); }
+    }
+
+    const origChunks = await getChunks(orig.id);
+    if (Array.isArray(origChunks) && origChunks.length) {
+      await putChunks(clone.id, origChunks);
+    }
+
+    const origSet = await getSet(docSetKey(orig.id));
+    if (origSet && typeof origSet === 'object') {
+      const clonedQs = Array.isArray(origSet.s)
+        ? origSet.s.map((q) => (q && typeof q === 'object'
+            ? {
+                ...q,
+                docId: clone.id,
+                docName: clone.title,
+                sourceCourseId: originCourseId,
+                sourceCourseName: originCourseName,
+                sourceDocId: originId
+              }
+            : q))
+        : [];
+      await putSet(docSetKey(clone.id), {
+        ...origSet,
+        s: clonedQs,
+        docId: clone.id,
+        folder: target,
+        sourceCourseId: originCourseId,
+        sourceCourseName: originCourseName,
+        sourceDocId: originId
+      });
+    }
+
+    existingSourceIds.add(originId);
+    if (clone.hash) existingHashes.add(clone.hash);
+    copied.push(clone);
   }
-  await Promise.all([syncLegacyLib(oldFolder), syncLegacyLib(newFolder)]);
-  return updated;
+
+  await syncLegacyLib(target);
+  return { targetFolder: target, copied, skipped };
+}
+
+export async function moveDocumentsToCourse(docIds, targetFolderRaw) {
+  const target = await ensureCourseExists(targetFolderRaw);
+  const ids = [...new Set((Array.isArray(docIds) ? docIds : []).filter(Boolean))];
+  const existingInTarget = await listNotes(target);
+  const existingHashes = new Set(existingInTarget.map((d) => d.hash).filter(Boolean));
+  const touchedFolders = new Set([target]);
+  const moved = [];
+  const skipped = [];
+
+  for (const docId of ids) {
+    const orig = await getNoteById(docId);
+    if (!orig) { skipped.push({ id: docId, reason: 'missing' }); continue; }
+    const oldFolder = orig.folder || '';
+    if (oldFolder === target) {
+      skipped.push({ id: docId, title: orig.title, reason: 'same_course' });
+      continue;
+    }
+    if (orig.hash && existingHashes.has(orig.hash)) {
+      skipped.push({ id: docId, title: orig.title, reason: 'duplicate' });
+      continue;
+    }
+    const originCourseId = orig.sourceCourseId !== undefined ? orig.sourceCourseId : oldFolder;
+    const originCourseName = orig.sourceCourseName || (oldFolder || 'Genel');
+    const updated = await updateNote(orig.id, {
+      folder: target,
+      sourceCourseId: originCourseId,
+      sourceCourseName: originCourseName,
+      sourceDocId: orig.sourceDocId || orig.id
+    });
+    const sKey = docSetKey(orig.id);
+    const existingSet = await getSet(sKey);
+    if (existingSet && typeof existingSet === 'object') {
+      await putSet(sKey, {
+        ...existingSet,
+        folder: target,
+        sourceCourseId: originCourseId,
+        sourceCourseName: originCourseName
+      });
+    }
+    touchedFolders.add(oldFolder);
+    if (orig.hash) existingHashes.add(orig.hash);
+    moved.push(updated);
+  }
+
+  await Promise.all([...touchedFolders].map((f) => syncLegacyLib(f)));
+  return { targetFolder: target, moved, skipped };
+}
+
+export async function moveDocumentToCourse(id, targetFolder) {
+  const res = await moveDocumentsToCourse([id], targetFolder);
+  return res.moved[0] || null;
 }
 
 export async function deleteNote(id, folder = S.folder) {
@@ -1105,7 +1237,10 @@ export async function applyBackup(inspected, mode = 'merge') {
           pageCount: n.pageCount || 0,
           folder: n.folder || '',
           tags: n.tags || [],
-          pinned: Boolean(n.pinned)
+          pinned: Boolean(n.pinned),
+          sourceCourseId: n.sourceCourseId,
+          sourceCourseName: n.sourceCourseName,
+          sourceDocId: n.sourceDocId
         });
       }
     }
