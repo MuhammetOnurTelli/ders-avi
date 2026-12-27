@@ -814,15 +814,23 @@ export function achievementsView() {
 
 // === 6. Shareable Key-Free Decks (.dersavi.json) & Printable Study Sheet ===
 export function formatShareDeck(title, questions, pairs = [], notePreview = '') {
-  const cleanQs = (Array.isArray(questions) ? questions : []).filter(validQuestion).map((q) => ({
-    type: q.type || 'mcq',
-    q: String(q.q),
-    o: q.o.map(String),
-    a: q.a,
-    e: q.e ? String(q.e) : '',
-    t: q.t ? String(q.t) : 'Genel',
-    ...(Array.isArray(q.items) ? { items: q.items.map(String) } : {})
-  }));
+  const cleanQs = (Array.isArray(questions) ? questions : []).filter(validQuestion).map((q) => {
+    const out = {
+      type: q.type || 'mcq',
+      q: String(q.q),
+      o: q.o.map(String),
+      a: q.a,
+      e: q.e ? String(q.e) : '',
+      t: q.t ? String(q.t) : 'Genel'
+    };
+    if (Array.isArray(q.items)) out.items = q.items.map(String);
+    if (Array.isArray(q.oe) && q.oe.some(Boolean)) {
+      out.oe = q.o.map((_, i) => String(q.oe[i] ?? '').trim().slice(0, 220));
+    }
+    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 32);
+    if (['kolay', 'orta', 'sinav'].includes(q.diff)) out.diff = q.diff;
+    return out;
+  });
   const cleanPairs = (Array.isArray(pairs) ? pairs : [])
     .filter((p) => Array.isArray(p) && p.length >= 2 && p[0] && p[1])
     .map((p) => [String(p[0]), String(p[1])]);
@@ -843,15 +851,23 @@ export function parseShareDeck(rawText) {
   if (!obj || typeof obj !== 'object' || (!Array.isArray(obj.questions) && !Array.isArray(obj.pairs))) {
     return { ok: false, error: 'Deste içinde soru veya kavram bulunamadı.' };
   }
-  const questions = (Array.isArray(obj.questions) ? obj.questions : []).filter(validQuestion).map((q) => ({
-    type: q.type || 'mcq',
-    q: String(q.q),
-    o: q.o.map(String),
-    a: q.a,
-    e: q.e ? String(q.e) : '',
-    t: q.t ? String(q.t) : 'Genel',
-    ...(Array.isArray(q.items) ? { items: q.items.map(String) } : {})
-  }));
+  const questions = (Array.isArray(obj.questions) ? obj.questions : []).filter(validQuestion).map((q) => {
+    const out = {
+      type: q.type || 'mcq',
+      q: String(q.q),
+      o: q.o.map(String),
+      a: q.a,
+      e: q.e ? String(q.e) : '',
+      t: q.t ? String(q.t) : 'Genel'
+    };
+    if (Array.isArray(q.items)) out.items = q.items.map(String);
+    if (Array.isArray(q.oe) && q.oe.some((x) => String(x || '').trim())) {
+      out.oe = q.o.map((_, i) => String(q.oe[i] ?? '').trim().slice(0, 220));
+    }
+    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 32);
+    if (['kolay', 'orta', 'sinav'].includes(q.diff)) out.diff = q.diff;
+    return out;
+  });
   const pairs = (Array.isArray(obj.pairs) ? obj.pairs : [])
     .filter((p) => Array.isArray(p) && p.length >= 2 && typeof p[0] === 'string' && typeof p[1] === 'string')
     .map((p) => [p[0].trim(), p[1].trim()]);
@@ -985,6 +1001,7 @@ function getPaletteCommands() {
     { group: 'Ayarlar', label: '⚙ Ayarlar, API & Tanılama', run: () => S.nav.openSettings?.('ai-box') },
     { group: 'Ayarlar', label: '☀/☾ Koyu / Açık Tema Değiştir', run: () => $('theme-toggle')?.click() },
     { group: 'Ayarlar', label: '👁 Okuma Modu Aç/Kapat', run: () => $('calm')?.click() },
+    { group: 'Ayarlar', label: '📖 Şık Açıklamaları: Otomatik / Tıklayınca', run: () => $('auto-oe')?.click() },
     { group: 'Ayarlar', label: '🔊 Ses Aç/Kapat', run: () => $('sound')?.click() }
   );
   ACCENTS.forEach(([id, label]) => {

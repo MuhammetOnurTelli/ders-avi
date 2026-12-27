@@ -1,7 +1,7 @@
 // Question Bank Manager & Cross-Note "Genel Ders Karması" Quiz (no AI required for edits/additions)
 
 import { S, $, el, qid, resetView, validQuestion, mix } from './state.js';
-import { listNotes, listAllSets, saveActiveDeck } from './db.js';
+import { listNotes, listAllSets, saveActiveDeck, syncQuestionAcrossStores } from './db.js';
 import { renderRich } from './rich.js';
 import { playSound } from './audio.js';
 
@@ -180,6 +180,9 @@ export function bankManager(initialTab = 'questions') {
         const meta = el('div', '', 'note-meta', card);
         el('span', q.t || 'Genel', 'pill active', meta);
         el('span', (q.type || 'mcq').toUpperCase(), 'pill', meta);
+        if (q.src) el('span', '📄 ' + q.src, 'pill src-pill', meta);
+        if (q.diff) el('span', q.diff === 'kolay' ? 'Kolay' : q.diff === 'sinav' ? 'Sınav' : 'Orta', 'pill diff-' + q.diff, meta);
+        if (Array.isArray(q.oe) && q.oe.some(Boolean)) el('span', '✓ Şık açıklamalı', 'pill', meta);
         if (q.starred) el('span', '⭐ Yıldızlı', 'pill pin', meta);
 
         const qt = el('p', '', '', card);
@@ -192,7 +195,7 @@ export function bankManager(initialTab = 'questions') {
         starBtn.type = 'button';
         starBtn.onclick = async () => {
           q.starred = !q.starred;
-          await saveActiveDeck();
+          await syncQuestionAcrossStores(q);
           paint();
         };
         const editBtn = el('button', 'Düzenle', 'small', actions);
@@ -223,22 +226,29 @@ export function bankManager(initialTab = 'questions') {
 
     const opts = existing?.o ? [...existing.o] : ['', '', '', ''];
     while (opts.length < 2) opts.push('');
-    const optInputs = opts.slice(0, 4).map((val, i) => {
+    const optRows = opts.slice(0, 4).map((val, i) => {
       const inp = document.createElement('input');
       inp.type = 'text';
       inp.placeholder = `Seçenek ${i + 1}`;
       inp.value = val;
       inp.style.width = '100%';
-      inp.style.margin = '3px 0';
-      form.append(inp);
-      return inp;
+      inp.style.margin = '4px 0 2px';
+      const oeInp = document.createElement('input');
+      oeInp.type = 'text';
+      oeInp.placeholder = `Seçenek ${i + 1} açıklaması (isteğe bağlı)`;
+      oeInp.value = Array.isArray(existing?.oe) ? String(existing.oe[i] || '') : '';
+      oeInp.style.width = '100%';
+      oeInp.style.margin = '0 0 6px';
+      oeInp.style.fontSize = '0.84rem';
+      form.append(inp, oeInp);
+      return { inp, oeInp };
     });
 
     const metaRow = el('div', '', 'row', form);
     const aSel = document.createElement('select');
     aSel.className = 'small-sel';
     aSel.setAttribute('aria-label', 'Doğru seçenek');
-    optInputs.forEach((_, i) => {
+    optRows.forEach((_, i) => {
       const o = document.createElement('option');
       o.value = String(i);
       o.textContent = `Doğru: ${i + 1}. seçenek`;
@@ -258,14 +268,32 @@ export function bankManager(initialTab = 'questions') {
       o.selected = (existing?.type || 'mcq') === v;
       typeSel.append(o);
     });
-    metaRow.append(aSel, tIn, typeSel);
+    const diffSel = document.createElement('select');
+    diffSel.className = 'small-sel';
+    diffSel.setAttribute('aria-label', 'Zorluk');
+    [['', 'Zorluk yok'], ['kolay', 'Kolay'], ['orta', 'Orta'], ['sinav', 'Sınav']].forEach(([v, l]) => {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = l;
+      o.selected = (existing?.diff || '') === v;
+      diffSel.append(o);
+    });
+    metaRow.append(aSel, tIn, typeSel, diffSel);
 
     const eIn = document.createElement('input');
     eIn.type = 'text';
-    eIn.placeholder = 'Kısa açıklama (isteğe bağlı)';
+    eIn.placeholder = 'Genel açıklama (isteğe bağlı)';
     eIn.value = existing?.e || '';
     eIn.style.width = '100%';
     form.append(eIn);
+
+    const srcIn = document.createElement('input');
+    srcIn.type = 'text';
+    srcIn.placeholder = 'Kaynak sayfa/bölüm (ör. Sayfa 4, isteğe bağlı)';
+    srcIn.value = existing?.src || '';
+    srcIn.style.width = '100%';
+    srcIn.style.margin = '4px 0';
+    form.append(srcIn);
 
     const msg = el('p', '', 'hint', form);
     const row = el('div', '', 'row', form);
@@ -273,7 +301,9 @@ export function bankManager(initialTab = 'questions') {
     saveBtn.type = 'button';
     saveBtn.onclick = () => {
       const qTxt = qIn.value.trim();
-      const rawOpts = optInputs.map((i) => i.value.trim()).filter(Boolean);
+      const nonEmpty = optRows.map((r) => ({ text: r.inp.value.trim(), exp: r.oeInp.value.trim().slice(0, 220) })).filter((x) => x.text);
+      const rawOpts = nonEmpty.map((x) => x.text);
+      const rawOe = nonEmpty.map((x) => x.exp);
       const aIdx = Math.min(Number(aSel.value) || 0, Math.max(0, rawOpts.length - 1));
       const candidate = {
         type: typeSel.value || 'mcq',
@@ -283,6 +313,9 @@ export function bankManager(initialTab = 'questions') {
         t: tIn.value.trim() || 'Genel',
         e: eIn.value.trim()
       };
+      if (rawOe.some(Boolean)) candidate.oe = rawOe;
+      if (srcIn.value.trim()) candidate.src = srcIn.value.trim().slice(0, 32);
+      if (['kolay', 'orta', 'sinav'].includes(diffSel.value)) candidate.diff = diffSel.value;
       if (!validQuestion(candidate)) {
         msg.textContent = 'Geçerli soru metni ve en az 2 benzersiz seçenek gir.';
         return;

@@ -2,8 +2,8 @@
 // Gemini/Claude client with AbortController, exponential backoff,
 // structured JSON schema enforcement + repair/salvage, and strict tidy() validation.
 
-import { S, $, say, hash, validQuestion, beginAbort, endAbort, abortInFlight } from './state.js';
-import { getSet, putSet, putChunks, getChunks, saveNote, kvSet, listNotes, saveBankMeta } from './db.js';
+import { S, $, say, hash, qid, validQuestion, beginAbort, endAbort, abortInFlight } from './state.js';
+import { getSet, putSet, putChunks, getChunks, saveNote, kvSet, listNotes, saveBankMeta, saveActiveDeck, syncQuestionAcrossStores } from './db.js';
 
 export const GKEY_STORAGE = 'gemini_api_key';
 export const GMODEL_STORAGE = 'gemini_model';
@@ -42,6 +42,8 @@ const DECK_RESPONSE_SCHEMA = {
           a: { type: 'INTEGER' },
           items: { type: 'ARRAY', items: { type: 'STRING' } },
           e: { type: 'STRING' },
+          oe: { type: 'ARRAY', items: { type: 'STRING' } },
+          src: { type: 'STRING' },
           t: { type: 'STRING' }
         },
         required: ['q', 'o', 'a']
@@ -536,6 +538,20 @@ export function salvage(text) {
   return { s, p };
 }
 
+export function sanitizeOptionExplanations(rawOe, optLen) {
+  if (!Array.isArray(rawOe) || !Number.isInteger(optLen) || optLen < 2) return undefined;
+  const aligned = Array.from({ length: optLen }, (_, i) => String(rawOe[i] ?? '').trim().slice(0, 220));
+  return aligned.some(Boolean) ? aligned : undefined;
+}
+
+export function extractChunkPageTag(chunkText) {
+  const matches = [...String(chunkText || '').matchAll(/\[Sayfa\s+(\d+)\]/g)].map((m) => Number(m[1])).filter((n) => n > 0);
+  if (!matches.length) return '';
+  const min = Math.min(...matches);
+  const max = Math.max(...matches);
+  return min === max ? `Sayfa ${min}` : `Sayfa ${min}-${max}`;
+}
+
 export function tidy(data, { maxTopics = 4, maxPairs = 12 } = {}) {
   const list = (v) => (Array.isArray(v) ? v : []);
   const seenQ = new Set();
@@ -553,7 +569,10 @@ export function tidy(data, { maxTopics = 4, maxPairs = 12 } = {}) {
         type === 'order' && Array.isArray(x.items)
           ? x.items.map((it) => String(it ?? '').trim()).filter(Boolean).slice(0, 5)
           : null;
-      return {
+      const oe = sanitizeOptionExplanations(x.oe, Array.isArray(o) ? o.length : 0);
+      const src = typeof x.src === 'string' && x.src.trim() ? x.src.trim().slice(0, 32) : '';
+      const diff = ['kolay', 'orta', 'sinav'].includes(x.diff) ? x.diff : '';
+      const out = {
         q,
         o,
         a,
@@ -562,6 +581,11 @@ export function tidy(data, { maxTopics = 4, maxPairs = 12 } = {}) {
         type: type === 'order' && (!items || items.length < 3) ? 'mcq' : type,
         ...(items && items.length >= 3 ? { items } : {})
       };
+      if (oe) out.oe = oe;
+      if (src) out.src = src;
+      if (diff) out.diff = diff;
+      if (x.starred === true) out.starred = true;
+      return out;
     })
     .filter((x) => {
       if (!validQuestion(x)) return false;
@@ -808,14 +832,17 @@ function setGenProgress(done, total, visible = true) {
 }
 
 function buildChunkPrompt(chunkText, level, countPerChunk, chunkIdx, totalChunks) {
+  const hasPages = /\[Sayfa\s+\d+\]/.test(String(chunkText || ''));
   return (
     (LEVELS[level] || '') +
     `Bölüm ${chunkIdx + 1}/${totalChunks}: Aşağıdaki ders notu bölümünden, notun dilinde ve SADECE metindeki bilgiye dayalı ${countPerChunk} soru ve en fazla 6 kavram-tanım çifti üret. ` +
     'Soru çeşitliliği kullan: çoktan seçmeli ("type":"mcq", 4 seçenek), doğru/yanlış ("type":"tf", "o":["Doğru","Yanlış"]), ' +
     'boşluk doldurma ("type":"cloze", soruda ___ boşluğu ve 4 seçenek), karşılaştırma / neden-sonuç ("type":"compare", 4 seçenek) ve sıralama ("type":"order", "items":["adım1","adım2","adım3"] doğru sırada, "o":["adım1 → adım2 → adım3", 3 karışık sıra]). ' +
-    'Tekrarlı veya yüzeysel sorular yazma. [Sayfa N] işaretleri varsa konu başlığını ("t") bölümün gerçek konusuna göre adlandır (kısa, en çok 4 kelime). ' +
+    'HER soru için "o" dizisiyle birebir aynı uzunlukta ve aynı sırada "oe" dizisi ekle: doğru şık için kısa "Doğru çünkü ...", her yanlış şık için kısa "Yanlış çünkü ... (doğrusu: ...)" yaz. ' +
+    (hasPages ? '[Sayfa N] işaretleri varsa sorunun bilgisinin geçtiği sayfayı "src":"Sayfa N" olarak ekle. ' : '') +
+    'Tekrarlı veya yüzeysel sorular yazma. Konu başlığını ("t") bölümün gerçek konusuna göre kısa adlandır (en çok 4 kelime). ' +
     'Kavramlar 1-3 kelime, tanımlar en çok 10 kelime olsun. ' +
-    'Yalnızca şu JSON: {"s":[{"type":"mcq|tf|cloze|compare|order","q":"soru","o":["seçenekler"],"a":0,"items":[],"e":"kısa açıklama","t":"konu başlığı"}],"p":[["kavram","tanım"]]}\n\nNOT:\n' +
+    'Yalnızca şu JSON: {"s":[{"type":"mcq|tf|cloze|compare|order","q":"soru","o":["seçenekler"],"a":0,"items":[],"e":"kısa açıklama","oe":["her şık için açıklama"],"src":"Sayfa N","t":"konu başlığı"}],"p":[["kavram","tanım"]]}\n\nNOT:\n' +
     chunkText
   );
 }
@@ -983,6 +1010,12 @@ export async function loadDeck(target = S.part, opts = {}) {
       }
       const tidied = tidy(data, { maxTopics: 6, maxPairs: 12 });
       if (!tidied.s.length) throw { code: 'empty', message: 'Bölümden geçerli soru çıkarılamadı.' };
+      const fallbackPageTag = extractChunkPageTag(chunkText);
+      tidied.s = tidied.s.map((item) => ({
+        ...item,
+        diff: item.diff || level,
+        ...(item.src || fallbackPageTag ? { src: item.src || fallbackPageTag } : {})
+      }));
       chunkResults[origIdx] = tidied;
       completedSet.add(origIdx);
       const snap = await persistBankState();
@@ -1100,4 +1133,84 @@ export async function resumeIncompleteBank() {
     }
   }
   return loadDeck(0, { resumeMeta: meta });
+}
+
+// === On-Demand Per-Option Explanations & Similar Question Helpers ===
+const OE_ONLY_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    oe: { type: 'ARRAY', items: { type: 'STRING' } }
+  },
+  required: ['oe']
+};
+
+export async function explainQuestionOptions(q, opts = {}) {
+  if (!validQuestion(q)) throw { code: 'invalid_question', message: 'Geçersiz soru.' };
+  const sample = opts.sample || S.ai || (await getSample());
+  if (!sample) throw { code: 'unavailable' };
+  S.ai = sample;
+
+  const numberedOpts = q.o.map((opt, i) => `${i + 1}. ${opt}${i === q.a ? ' [DOĞRU]' : ''}`).join('\n');
+  const noteCtx = S.cur ? '\nNOT BAĞLAMI (kısa):\n' + String(S.cur).slice(0, 1800) : '';
+  const prompt =
+    'Aşağıdaki çoktan seçmeli sorunun HER şıkkı için Türkçe, kısa ve öğretici bir açıklama yaz (her biri en fazla 180 karakter). ' +
+    `"oe" dizisi tam olarak ${q.o.length} elemanlı ve aşağıdaki şık sırasıyla birebir aynı olsun. ` +
+    'Doğru şık için "Doğru çünkü ...", yanlış şıklar için "Yanlış çünkü ... (doğrusu: ...)" biçimini kullan. ' +
+    'Yalnızca şu JSON: {"oe":["..."]}\n\n' +
+    `SORU: ${q.q}\n` +
+    `ŞIKLAR:\n${numberedOpts}\n` +
+    (q.e ? `GENEL AÇIKLAMA: ${q.e}\n` : '') +
+    noteCtx;
+
+  const res = await sample.json(prompt, {
+    cache: false,
+    signal: opts.signal,
+    timeoutMs: 45000,
+    schema: OE_ONLY_SCHEMA,
+    repair: true,
+    retries: 2
+  });
+  const cleanOe = sanitizeOptionExplanations(res?.oe, q.o.length);
+  if (!cleanOe) throw { code: 'empty', message: 'Şık açıklamaları alınamadı.' };
+  q.oe = cleanOe;
+  await syncQuestionAcrossStores(q);
+  return cleanOe;
+}
+
+export async function generateSimilarQuestion(q, opts = {}) {
+  if (!validQuestion(q)) throw { code: 'invalid_question', message: 'Geçersiz soru.' };
+  const sample = opts.sample || S.ai || (await getSample());
+  if (!sample) throw { code: 'unavailable' };
+  S.ai = sample;
+
+  const noteCtx = S.cur ? '\nNOT BAĞLAMI (kısa):\n' + String(S.cur).slice(0, 2200) : '';
+  const prompt =
+    'Aşağıdaki sorunun ölçtüğü AYNI kavramı farklı bir açıdan ve farklı bir ifadeyle test eden TEK bir yeni Türkçe soru üret. ' +
+    '4 şıklı ("type":"mcq") olsun, "oe" dizisi şıklarla birebir aynı uzunlukta ve her şıkkın neden doğru/yanlış olduğunu açıklasın. ' +
+    'Yalnızca şu JSON: {"s":[{"type":"mcq","q":"...","o":["...","...","...","..."],"a":0,"e":"...","oe":["...","...","...","..."],"t":"' +
+    String(q.t || 'Genel').replace(/"/g, '') + '"}],"p":[]}\n\n' +
+    `ÖRNEK SORU: ${q.q}\nDOĞRU CEVAP: ${q.o[q.a]}\n` +
+    (q.e ? `AÇIKLAMA: ${q.e}\n` : '') +
+    noteCtx;
+
+  const res = await sample.json(prompt, {
+    cache: false,
+    signal: opts.signal,
+    timeoutMs: 45000,
+    schema: DECK_RESPONSE_SCHEMA,
+    repair: true,
+    retries: 2
+  });
+  const tidied = tidy(res, { maxTopics: 4, maxPairs: 2 });
+  const fresh = tidied.s[0];
+  if (!fresh) throw { code: 'empty', message: 'Benzer soru üretilemedi.' };
+  if (q.diff && !fresh.diff) fresh.diff = q.diff;
+  if (q.src && !fresh.src) fresh.src = q.src;
+  if (q.b) fresh.b = q.b;
+  if (!Array.isArray(S.qs)) S.qs = [];
+  if (!S.qs.some((x) => validQuestion(x) && qid(x) === qid(fresh))) {
+    S.qs.unshift(fresh);
+    await saveActiveDeck();
+  }
+  return fresh;
 }

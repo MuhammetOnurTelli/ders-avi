@@ -7,9 +7,9 @@
 // - Blitz, Concept Map, Written, Teach, Summary, Menu, Topic Report
 
 import { S, $, hash, mix, qid, el, validQuestion, resetView, setSafeInterval, setSafeTimeout, beginAbort, endAbort } from './state.js';
-import { saveXPAndStreak, currentStreak, saveWeakPack, saveBadge, logSession, delSet, saveBankMeta, saveActiveDeck, kvGet, kvSet } from './db.js';
-import { dueList, validStats, track, remember, forget, weakSpot, STATES, loadSeenMap, getSeenCache, markSeen, recordConfusion } from './sr.js';
-import { getSample, aiErrorMsg, loadDeck } from './ai.js';
+import { saveXPAndStreak, currentStreak, saveWeakPack, saveBadge, logSession, delSet, saveBankMeta, saveActiveDeck, syncQuestionAcrossStores, kvGet, kvSet } from './db.js';
+import { dueList, validStats, track, remember, forget, weakSpot, STATES, loadSeenMap, getSeenCache, markSeen, recordConfusion, getTopDistractors, getAutoExpandOE } from './sr.js';
+import { getSample, aiErrorMsg, loadDeck, explainQuestionOptions, generateSimilarQuestion } from './ai.js';
 import { playSound } from './audio.js';
 import { renderRich, makeSpeakControls, speakText, stopSpeech, bindVoiceInput } from './rich.js';
 import { evaluateAchievements, recordBestiaryVictory, recordBestiaryBlitz, recordBestiarySudden, evaluateFeynmanOffline } from './v3.js';
@@ -286,6 +286,195 @@ function typeLabel(t) {
   return 'Çoktan Seçmeli';
 }
 
+function diffLabel(d) {
+  if (d === 'kolay') return 'Kolay';
+  if (d === 'sinav') return 'Sınav';
+  if (d === 'orta') return 'Orta';
+  return '';
+}
+
+export function shuffleOptionsWithExplanations(q, shuffler = mix) {
+  if (!q || !Array.isArray(q.o)) return [];
+  const hasOe = Array.isArray(q.oe);
+  const paired = q.o.map((text, origIdx) => ({
+    text: String(text),
+    exp: hasOe ? String(q.oe[origIdx] ?? '').trim() : '',
+    isRight: origIdx === q.a,
+    origIdx
+  }));
+  return shuffler(paired);
+}
+
+function renderQuestionMeta(q, parent, progressText = '') {
+  const badges = el('div', '', 'q-meta-bar', parent);
+  if (progressText) el('span', progressText, 'pill active mono', badges);
+  el('span', typeLabel(q?.type), 'pill', badges);
+  el('span', q?.t || 'Genel', 'pill', badges);
+  if (q?.src) el('span', '📄 ' + q.src, 'pill src-pill', badges);
+  const dl = diffLabel(q?.diff);
+  if (dl) el('span', dl, 'pill diff-' + q.diff, badges);
+  if (S.focusName) el('span', 'Odak: ' + S.focusName, 'pill active', badges);
+  return badges;
+}
+
+export function renderOptionBreakdown({
+  q,
+  pairedOpts = null,
+  pickedText = null,
+  parent = $('game'),
+  autoOpen = false,
+  showStudyActions = true,
+  compact = false
+} = {}) {
+  if (!q || !validQuestion(q) || !parent) return null;
+  const wrap = el('div', '', 'oe-wrap' + (compact ? ' compact' : ''), parent);
+  const items = Array.isArray(pairedOpts) && pairedOpts.length
+    ? pairedOpts.map((p) => ({
+        text: p.text,
+        exp: Array.isArray(q.oe) ? String(q.oe[p.origIdx] ?? p.exp ?? '').trim() : String(p.exp || ''),
+        isRight: Boolean(p.isRight),
+        origIdx: p.origIdx
+      }))
+    : q.o.map((text, i) => ({
+        text: String(text),
+        exp: Array.isArray(q.oe) ? String(q.oe[i] ?? '').trim() : '',
+        isRight: i === q.a,
+        origIdx: i
+      }));
+
+  let isOpen = Boolean(autoOpen);
+  const toggleBtn = el('button', '', 'small oe-toggle', wrap);
+  toggleBtn.type = 'button';
+  toggleBtn.dataset.oeToggle = '1';
+
+  const panel = el('div', '', 'oe-panel', wrap);
+  panel.hidden = !isOpen;
+
+  const syncToggle = () => {
+    toggleBtn.setAttribute('aria-expanded', String(isOpen));
+    toggleBtn.textContent = isOpen ? '📖 Açıklamaları gizle (E)' : '📖 Tüm şıkların açıklaması (E)';
+    panel.hidden = !isOpen;
+  };
+
+  const paintPanel = () => {
+    panel.textContent = '';
+    const hasOe = Array.isArray(q.oe) && q.oe.some((x) => String(x || '').trim());
+    if (hasOe) {
+      const list = el('div', '', 'oe-list', panel);
+      items.forEach((it) => {
+        const isPickedWrong = !it.isRight && pickedText !== null && it.text === String(pickedText);
+        const card = el('div', '', 'oe-item' + (it.isRight ? ' is-right' : isPickedWrong ? ' is-picked-wrong' : ''), list);
+        const head = el('div', '', 'oe-head', card);
+        const badgeTxt = it.isRight ? '✓ Doğru' : isPickedWrong ? '✗ Seçimin' : '• Yanlış';
+        el('span', badgeTxt, 'oe-badge', head);
+        const optEl = el('strong', '', 'oe-opt', head);
+        renderRich(optEl, it.text);
+        const expEl = el('div', '', 'oe-exp', card);
+        const latestExp = Array.isArray(q.oe) ? String(q.oe[it.origIdx] ?? '').trim() : it.exp;
+        renderRich(expEl, latestExp || (it.isRight ? (q.e || 'Doğru seçenek.') : 'Bu seçenek doğru değil.'));
+      });
+    } else {
+      if (q.e) {
+        const mainNote = el('p', '', 'hint', panel);
+        renderRich(mainNote, q.e);
+      } else {
+        el('p', 'Bu eski soruda henüz şık bazlı açıklama yok.', 'hint', panel);
+      }
+      const aiRow = el('div', '', 'row', panel);
+      const aiBtn = el('button', '✨ Diğer şıkları AI ile açıkla', 'small', aiRow);
+      aiBtn.type = 'button';
+      const status = el('span', '', 'hint', aiRow);
+      status.setAttribute('aria-live', 'polite');
+      aiBtn.onclick = async () => {
+        aiBtn.disabled = true;
+        status.textContent = 'Açıklamalar üretiliyor…';
+        const ac = beginAbort();
+        try {
+          await explainQuestionOptions(q, { signal: ac?.signal });
+          if (!panel.isConnected) return;
+          paintPanel();
+        } catch (err) {
+          if (!panel.isConnected) return;
+          aiBtn.disabled = false;
+          if (err?.code === 'auth' || err?.code === 'referrer' || err?.code === 'unavailable') {
+            S.nav.openSettings?.('ai-box');
+          }
+          status.textContent = aiErrorMsg(err, 'Açıklama alınamadı.');
+        } finally {
+          endAbort(ac);
+        }
+      };
+    }
+
+    if (showStudyActions) {
+      const actRow = el('div', '', 'oe-actions', panel);
+      const starBtn = el('button', q.starred ? '★ Yıldızlı' : '☆ Yıldızla', 'small', actRow);
+      starBtn.type = 'button';
+      starBtn.setAttribute('aria-pressed', String(Boolean(q.starred)));
+      starBtn.onclick = async () => {
+        q.starred = !q.starred;
+        starBtn.textContent = q.starred ? '★ Yıldızlı' : '☆ Yıldızla';
+        starBtn.setAttribute('aria-pressed', String(Boolean(q.starred)));
+        await syncQuestionAcrossStores(q);
+      };
+
+      const cardBtn = el('button', '🃏 Bilgi kartı oluştur', 'small', actRow);
+      cardBtn.type = 'button';
+      cardBtn.onclick = async () => {
+        if (!Array.isArray(S.pairs)) S.pairs = [];
+        const term = (q.t && q.t !== 'Genel' ? q.t : String(q.q).replace(/\s+/g, ' ').slice(0, 42)).trim();
+        const def = (String(q.o[q.a]) + (q.e ? ' — ' + String(q.e).slice(0, 100) : '')).trim();
+        const dup = S.pairs.some((p) => String(p?.[0] || '').toLocaleLowerCase('tr') === term.toLocaleLowerCase('tr') && String(p?.[1] || '').toLocaleLowerCase('tr') === def.toLocaleLowerCase('tr'));
+        if (!dup) {
+          S.pairs.unshift([term, def]);
+          await saveActiveDeck();
+        }
+        playSound('flip');
+        cardBtn.disabled = true;
+        cardBtn.textContent = dup ? '✓ Kart zaten var' : '✓ Bilgi kartı eklendi';
+      };
+
+      const simBtn = el('button', '🔁 Benzer soru üret', 'small', actRow);
+      simBtn.type = 'button';
+      const simStatus = el('span', '', 'hint', actRow);
+      simStatus.setAttribute('aria-live', 'polite');
+      simBtn.onclick = async () => {
+        simBtn.disabled = true;
+        simStatus.textContent = 'Üretiliyor…';
+        const ac = beginAbort();
+        try {
+          const fresh = await generateSimilarQuestion(q, { signal: ac?.signal });
+          if (!actRow.isConnected) return;
+          simStatus.textContent = '';
+          simBtn.textContent = '▶ Yeni soruyu çöz';
+          simBtn.disabled = false;
+          simBtn.className = 'main';
+          simBtn.onclick = () => round([fresh], 3, 1, 'Benzer Soru', 'golem');
+        } catch (err) {
+          if (!actRow.isConnected) return;
+          simBtn.disabled = false;
+          if (err?.code === 'auth' || err?.code === 'referrer' || err?.code === 'unavailable') {
+            S.nav.openSettings?.('ai-box');
+          }
+          simStatus.textContent = aiErrorMsg(err, 'Benzer soru üretilemedi.');
+        } finally {
+          endAbort(ac);
+        }
+      };
+    }
+  };
+
+  toggleBtn.onclick = () => {
+    isOpen = !isOpen;
+    if (isOpen && !panel.childNodes.length) paintPanel();
+    syncToggle();
+  };
+
+  if (isOpen) paintPanel();
+  syncToggle();
+  return wrap;
+}
+
 function hudBattle() {
   $('game').textContent = '';
   const arch = ARCHETYPES[monType] || ARCHETYPES.octopus;
@@ -404,7 +593,14 @@ function ask() {
     renderTopicBars(fightTopics);
     if (S.missed.size) {
       el('h2', 'Kaçırdıkların');
-      S.missed.forEach((q) => el('p', q.q + ' → ' + q.o[q.a]));
+      S.missed.forEach((q) => {
+        const rc = el('div', '', 'review-card');
+        const rq = el('strong', '', '', rc);
+        renderRich(rq, q.q);
+        const ra = el('p', '', 'hint', rc);
+        renderRich(ra, '✓ Doğru: ' + q.o[q.a]);
+        renderOptionBreakdown({ q, parent: rc, autoOpen: false, showStudyActions: true, compact: true });
+      });
       el('button', 'Kaçırdıklarımı tekrar çöz', 'main').onclick = () => round([...S.missed], 4, 1, 'Tekrar', 'golem');
       const w = weakSpot();
       if (w) el('button', w.label, 'main').onclick = () => round(w.list, 3, 1, w.topic, 'golem');
@@ -416,15 +612,14 @@ function ask() {
   }
 
   const s = S.queue.shift();
-  const badges = el('div', '', 'note-meta');
-  el('span', typeLabel(s.type), 'pill', badges);
-  el('span', s.t || 'Genel', 'pill', badges);
-  if (S.focusName) el('span', 'Odak: ' + S.focusName, 'pill active', badges);
+  const progressStr = `Soru ${Math.min(S.total, S.done + 1)}/${S.total}`;
+  renderQuestionMeta(s, $('game'), progressStr);
 
   const qEl = el('h2', '');
   renderRich(qEl, s.q);
   $('game').append(makeSpeakControls(() => s.q + '. ' + s.o.join(', ')));
   const right = s.o[s.a];
+  let pairedOpts = [];
   const extra = [];
   const status = $('game').querySelector('.hp:not(.shield):not(.combo-bar) + p');
   const qStartAt = Date.now();
@@ -445,7 +640,7 @@ function ask() {
     }, 150, impBar);
   }
 
-  const resolveAnswer = (ok, chosenBtn) => {
+  const resolveAnswer = (ok, chosenBtn, pickedText = null) => {
     impActive = false;
     extra.forEach((x) => x.remove());
     track(s, ok);
@@ -494,7 +689,7 @@ function ask() {
     } else {
       if (chosenBtn) {
         chosenBtn.className = 'bad';
-        recordConfusion(String(right), String(chosenBtn.textContent || ''));
+        recordConfusion(String(right), String(pickedText ?? chosenBtn.textContent ?? ''), s.t || 'Genel');
       }
       S.combo = 0;
       let dmg = telegraphOn ? 2 : 1;
@@ -517,6 +712,16 @@ function ask() {
       const fb = el('p', '');
       renderRich(fb, (absorbed ? 'Zırhlı Golem pasifi ilk hatayı emdi (0 can kaybı)! ' : dmg > 1 ? 'Boss ağır darbe vurdu (-2 can)! ' : 'Iskaladın. ') + (S.lives > 0 ? 'Bu soru tekrar gelecek. ' : '') + (s.e || ''));
       fb.setAttribute('aria-live', 'polite');
+    }
+    if (s.type !== 'order') {
+      renderOptionBreakdown({
+        q: s,
+        pairedOpts,
+        pickedText,
+        parent: $('game'),
+        autoOpen: getAutoExpandOE(),
+        showStudyActions: !ok
+      });
     }
     const next = el('button', 'Devam et', 'main');
     next.dataset.next = '1';
@@ -554,12 +759,13 @@ function ask() {
       resolveAnswer(ok, null);
     };
   } else {
-    optionButtons = mix(s.o).map((o, i) => {
-      const b = el('button', o);
+    pairedOpts = shuffleOptionsWithExplanations(s);
+    optionButtons = pairedOpts.map((item, i) => {
+      const b = el('button', item.text);
       b.dataset.n = i + 1;
       b.onclick = () => {
-        optionButtons.forEach((x) => { x.disabled = true; if (x.textContent === String(right)) x.className = 'ok'; });
-        resolveAnswer(o === right, b);
+        optionButtons.forEach((x, idx) => { x.disabled = true; if (pairedOpts[idx]?.isRight) x.className = 'ok'; });
+        resolveAnswer(item.isRight, b, item.text);
       };
       return b;
     });
@@ -619,7 +825,7 @@ export function exam(seconds = 600) {
   let idx = 0;
   let remaining = seconds;
   let finished = false;
-  const state = deck.map(() => ({ picked: null, conf: 'unsure', flagged: false }));
+  const state = deck.map(() => ({ picked: null, conf: 'unsure', flagged: false, pairedOpts: null }));
   const head = el('div', '', 'top');
   const clock = el('div', seconds > 0 ? 'Süre: ' + fmtTime(remaining) : 'Süresiz Sınav Simülasyonu', '', head);
   const prog = el('div', '', 'hp', head);
@@ -685,9 +891,9 @@ export function exam(seconds = 600) {
       }
       const ok = st.picked === q.o[q.a];
       if (ok) { topics[t][0]++; forget(q); }
-      else { remember(q); recordConfusion(String(q.o[q.a]), String(st.picked)); }
+      else { remember(q); recordConfusion(String(q.o[q.a]), String(st.picked), t); }
       track(q, ok);
-      answers.push({ q, ok, conf: st.conf, flagged: st.flagged });
+      answers.push({ q, ok, conf: st.conf, flagged: st.flagged, picked: st.picked, pairedOpts: st.pairedOpts });
       if (!ok || st.conf !== 'sure' || st.flagged) weakItems.push(q);
     });
 
@@ -712,12 +918,49 @@ export function exam(seconds = 600) {
       el('span', `${label} (${o}/${n})`, 'hint', box);
     });
     renderTopicBars(topics);
+    const topD = getTopDistractors(5);
+    if (topD.length) {
+      const dBox = el('div', '', 'distractor-list');
+      el('h3', '⚠️ Seni en çok yanıltan çeldiriciler', '', dBox);
+      topD.forEach((d) => {
+        el('div', `“${d.distractor}” → Doğrusu: ${d.right} (${d.count}x${d.topic ? ' · ' + d.topic : ''})`, 'hint', dBox);
+      });
+    }
     if (weakItems.length) {
       el('p', `Zayıf Halka Paketi oluşturuldu (${weakItems.length} soru: yanlış + düşük güven + işaretli/boş).`, 'crit-msg');
       el('button', 'Zayıf Halka Paketini Şimdi Çöz', 'main').onclick = () => round(weakItems, 4, 1.5, 'Zayıf Halka', 'golem');
     } else {
       el('p', 'Harika! Tüm soruları yüksek güvenle doğru cevapladın.');
     }
+
+    el('h3', 'Soru Bazlı İnceleme');
+    const confLbl = { sure: 'Emin', unsure: 'Kararsız', blind: 'Bilmiyorum' };
+    deck.forEach((q, i) => {
+      const st = state[i];
+      const ok = st.picked !== null && st.picked === q.o[q.a];
+      const rc = el('div', '', 'review-card ' + (ok ? 'is-ok' : 'is-bad'));
+      const meta = el('div', '', 'q-meta-bar', rc);
+      el('span', `Soru ${i + 1}`, 'pill mono', meta);
+      el('span', ok ? '✓ Doğru' : st.picked === null ? '— Boş' : '✗ Yanlış', 'pill ' + (ok ? 'active' : 'warn'), meta);
+      el('span', confLbl[st.conf] || 'Kararsız', 'pill', meta);
+      if (q.src) el('span', '📄 ' + q.src, 'pill src-pill', meta);
+      if (diffLabel(q.diff)) el('span', diffLabel(q.diff), 'pill diff-' + q.diff, meta);
+      if (st.flagged) el('span', '🚩 İşaretli', 'pill pin', meta);
+      const qt = el('strong', '', '', rc);
+      renderRich(qt, q.q);
+      const ansLine = el('p', '', 'hint', rc);
+      renderRich(ansLine, `Doğru: ${q.o[q.a]}` + (st.picked !== null && !ok ? ` · Seçimin: ${st.picked}` : ''));
+      renderOptionBreakdown({
+        q,
+        pairedOpts: st.pairedOpts,
+        pickedText: st.picked,
+        parent: rc,
+        autoOpen: false,
+        showStudyActions: true,
+        compact: true
+      });
+    });
+
     const back = el('button', 'Menüye dön', 'main');
     back.dataset.back = '1';
     back.onclick = menu;
@@ -729,21 +972,22 @@ export function exam(seconds = 600) {
     const q = deck[idx];
     const st = state[idx];
     const topRow = el('div', '', 'mon-head', body);
-    el('span', `Soru ${idx + 1} / ${deck.length} · ${q.t || 'Genel'}`, 'hint', topRow);
+    el('span', `Soru ${idx + 1} / ${deck.length} · ${q.t || 'Genel'}${q.src ? ' · 📄 ' + q.src : ''}`, 'hint', topRow);
     const flagBtn = el('button', st.flagged ? '🚩 İşaretli' : '⚑ İncelemek için işaretle', 'small', topRow);
     flagBtn.type = 'button';
     flagBtn.setAttribute('aria-pressed', String(st.flagged));
     flagBtn.onclick = () => { st.flagged = !st.flagged; renderQ(); };
 
+    if (!st.pairedOpts) st.pairedOpts = shuffleOptionsWithExplanations(q);
     const eq = el('h2', '', '', body);
     renderRich(eq, q.q);
-    body.append(makeSpeakControls(() => q.q + '. ' + q.o.join(', ')));
+    body.append(makeSpeakControls(() => q.q + '. ' + st.pairedOpts.map((x) => x.text).join(', ')));
     const optsBox = el('div', '', '', body);
-    const btns = q.o.map((o, i) => {
-      const b = el('button', o, st.picked === o ? 'sel' : '', optsBox);
+    const btns = st.pairedOpts.map((item, i) => {
+      const b = el('button', item.text, st.picked === item.text ? 'sel' : '', optsBox);
       b.dataset.n = i + 1;
       b.onclick = () => {
-        st.picked = o;
+        st.picked = item.text;
         btns.forEach((x) => x.classList.remove('sel'));
         b.classList.add('sel');
         paintNav();
@@ -1036,23 +1280,25 @@ export function adventure(route) {
     if (!deck.length) deck = mix(S.qs);
     const q = deck.shift();
     const right = q.o[q.a];
-    let opts = mix(q.o);
-    if (relics.lens > 0 && opts.length > 2) {
+    const pairedOpts = shuffleOptionsWithExplanations(q);
+    if (relics.lens > 0 && pairedOpts.length > 2) {
       relics.lens--;
-      const rmIdx = opts.findIndex((o) => o !== right);
-      if (rmIdx >= 0) opts.splice(rmIdx, 1);
+      const rmIdx = pairedOpts.findIndex((item) => !item.isRight);
+      if (rmIdx >= 0) pairedOpts.splice(rmIdx, 1);
       paintRelics();
       add('p', '🔍 Bilge Merceği bir yanlış seçeneği sildi!', 'hint');
     }
     add('h2', lost ? '🐸 Bataklık Kurbağası soruyor' : target.mi + ' ' + target.mname + ' yolunu kesti!');
-    add('p', q.q);
+    renderQuestionMeta(q, panel);
+    const qp = add('p', '');
+    renderRich(qp, q.q);
     panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    const buttons = opts.map((o, i) => {
-      const b = add('button', o);
+    const buttons = pairedOpts.map((item, i) => {
+      const b = add('button', item.text);
       b.dataset.n = i + 1;
       b.onclick = () => {
-        buttons.forEach((x) => { x.disabled = true; if (x.textContent === String(right)) x.className = 'ok'; });
-        const ok = o === right;
+        buttons.forEach((x, idx) => { x.disabled = true; if (pairedOpts[idx]?.isRight) x.className = 'ok'; });
+        const ok = item.isRight;
         let text;
         let then;
         track(q, ok);
@@ -1077,6 +1323,7 @@ export function adventure(route) {
           }
         } else {
           b.className = 'bad';
+          recordConfusion(String(right), item.text, tk);
           remember(q);
           if (relics.shield > 0) {
             relics.shield--;
@@ -1094,6 +1341,14 @@ export function adventure(route) {
         }
         const fb = add('p', text + ' ' + (q.e || ''));
         fb.setAttribute('aria-live', 'polite');
+        renderOptionBreakdown({
+          q,
+          pairedOpts,
+          pickedText: item.text,
+          parent: panel,
+          autoOpen: getAutoExpandOE(),
+          showStudyActions: !ok
+        });
         const next = add('button', 'Devam et', 'main');
         next.dataset.next = '1';
         next.onclick = () => {

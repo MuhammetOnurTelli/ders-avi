@@ -127,10 +127,23 @@ export function markSeen(term, v) {
   kvSet('seen:' + hash(S.cur), seenCache);
 }
 
-// === Confusion Tracking (for Kör Nokta Avcısı) ===
-export function recordConfusion(termA, termB) {
+// === Per-Option Explanation Preference ===
+const AUTO_OE_KEY = 'auto_expand_oe';
+
+export function getAutoExpandOE() {
+  try { return localStorage.getItem(AUTO_OE_KEY) === '1'; } catch { return false; }
+}
+
+export function setAutoExpandOE(on) {
+  try { localStorage.setItem(AUTO_OE_KEY, on ? '1' : '0'); } catch {}
+  return Boolean(on);
+}
+
+// === Confusion & Distractor Tracking (for Kör Nokta Avcısı & Zayıf Halka Paketi) ===
+export function recordConfusion(termA, termB, topic = '') {
   const a = String(termA || '').trim().slice(0, 80);
   const b = String(termB || '').trim().slice(0, 80);
+  const t = String(topic || '').trim().slice(0, 40);
   if (!a || !b) return;
   const la = a.toLocaleLowerCase('tr');
   const lb = b.toLocaleLowerCase('tr');
@@ -141,9 +154,22 @@ export function recordConfusion(termA, termB) {
   const existing = list.find((c) => c.a.toLocaleLowerCase('tr') + '||' + c.b.toLocaleLowerCase('tr') === key);
   if (existing) {
     existing.count = (existing.count || 0) + 1;
+    existing.wrongCount = (existing.wrongCount || 0) + 1;
+    existing.right = a;
+    existing.wrong = b;
+    if (t) existing.topic = t;
     existing.ts = Date.now();
   } else {
-    list.push({ a: first, b: second, count: 1, ts: Date.now() });
+    list.push({
+      a: first,
+      b: second,
+      right: a,
+      wrong: b,
+      topic: t,
+      count: 1,
+      wrongCount: 1,
+      ts: Date.now()
+    });
   }
   list.sort((x, y) => (y.count || 0) - (x.count || 0) || (y.ts || 0) - (x.ts || 0));
   saveConfusions(list.slice(0, 40));
@@ -153,4 +179,17 @@ export function getTopConfusions(limit = 6) {
   return [...(Array.isArray(S.confusions) ? S.confusions : [])]
     .sort((x, y) => (y.count || 0) - (x.count || 0) || (y.ts || 0) - (x.ts || 0))
     .slice(0, Math.max(1, limit));
+}
+
+export function getTopDistractors(limit = 5) {
+  return [...(Array.isArray(S.confusions) ? S.confusions : [])]
+    .filter((c) => c && (c.wrong || c.b))
+    .sort((x, y) => (y.wrongCount || y.count || 0) - (x.wrongCount || x.count || 0) || (y.ts || 0) - (x.ts || 0))
+    .slice(0, Math.max(1, limit))
+    .map((c) => ({
+      distractor: String(c.wrong || c.b || ''),
+      right: String(c.right || c.a || ''),
+      topic: String(c.topic || ''),
+      count: Math.max(1, Math.round(Number(c.wrongCount || c.count) || 1))
+    }));
 }

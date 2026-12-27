@@ -7,7 +7,7 @@ import { menu, round, report, reloadPart, exam } from './games.js';
 import { showLib, showFolders, openFolder, initAIPanel, initBackupUI, initSettingsDrawer, openSettingsDrawer, closeSettingsDrawer } from './ui.js';
 import { dashboard, initSprintTimer, initDiagnostics, refreshDiagnostics } from './analytics.js';
 import { isMuted, setMuted, playSound } from './audio.js';
-import { getTopicMastery } from './sr.js';
+import { getTopicMastery, getAutoExpandOE, setAutoExpandOE } from './sr.js';
 import {
   feynman, blindSpotHunter, cram24h, achievementsView, renderPlanner,
   initAccentTheme, initCommandPalette, openPalette, printStudySheet, importShareDeckFile
@@ -121,6 +121,7 @@ export function syncFocusHud() {
   [
     ['Seçenek / Puan', '1–4'],
     ['Çevir / İlerle', 'Space / Enter'],
+    ['Şık açıklamaları', 'E'],
     ['Sınav güveni', 'E / K / B'],
     ['Komut paleti', 'Ctrl+K'],
     ['Geri dön', 'Esc']
@@ -182,6 +183,26 @@ function bindEvents() {
       if (files?.length) handleFiles(files);
     });
   }
+
+  // Auto-expand per-option explanations toggle (Settings Drawer + Focus HUD)
+  const syncAutoOe = () => {
+    const on = getAutoExpandOE();
+    if ($('auto-oe')) {
+      $('auto-oe').setAttribute('aria-pressed', String(on));
+      $('auto-oe').textContent = on ? 'Açıklamalar: Otomatik' : 'Açıklamalar: Tıklayınca';
+    }
+    if ($('hud-oe-toggle')) {
+      $('hud-oe-toggle').setAttribute('aria-pressed', String(on));
+      $('hud-oe-toggle').textContent = on ? 'Şık: Oto' : 'Şık: Tıkla';
+    }
+  };
+  syncAutoOe();
+  const toggleAutoOe = () => {
+    setAutoExpandOE(!getAutoExpandOE());
+    syncAutoOe();
+  };
+  if ($('auto-oe')) $('auto-oe').onclick = toggleAutoOe;
+  if ($('hud-oe-toggle')) $('hud-oe-toggle').onclick = toggleAutoOe;
 
   // Audio mute toggle
   const syncMute = () => {
@@ -335,6 +356,10 @@ function bindEvents() {
       const confMap = { e: 'sure', k: 'unsure', b: 'blind' };
       const cb = $('game').querySelector('button[data-conf="' + confMap[lower] + '"]:enabled');
       if (cb) { e.preventDefault(); cb.click(); return; }
+      if (lower === 'e') {
+        const oeBtn = $('game').querySelector('button[data-oe-toggle="1"]:enabled');
+        if (oeBtn) { e.preventDefault(); oeBtn.click(); return; }
+      }
     }
     if ((e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') {
       const flip = $('game').querySelector('button[data-flip="1"]');

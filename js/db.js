@@ -523,8 +523,72 @@ export async function saveCourseMeta(meta, folder = S.folder) {
 export async function saveActiveDeck() {
   const id = S.key || ('set:manual:' + (S.folder || 'genel'));
   S.key = id;
-  await putSet(id, { s: S.qs || [], p: S.pairs || [] });
+  const prev = await getSet(id);
+  const merged = prev && typeof prev === 'object' && !Array.isArray(prev)
+    ? { ...prev, s: S.qs || [], p: S.pairs || [] }
+    : { s: S.qs || [], p: S.pairs || [] };
+  await putSet(id, merged);
   return id;
+}
+
+export async function syncQuestionAcrossStores(updatedQ) {
+  if (!validQuestion(updatedQ)) return false;
+  const targetId = qid(updatedQ);
+  if (!targetId) return false;
+  const patch = (q) => {
+    if (!q || typeof q !== 'object') return q;
+    const next = { ...q };
+    if (Array.isArray(updatedQ.oe) && updatedQ.oe.some(Boolean)) next.oe = updatedQ.oe.map((x) => String(x || ''));
+    if (typeof updatedQ.starred === 'boolean') next.starred = updatedQ.starred;
+    if (typeof updatedQ.src === 'string' && updatedQ.src) next.src = updatedQ.src;
+    if (typeof updatedQ.diff === 'string' && updatedQ.diff) next.diff = updatedQ.diff;
+    return next;
+  };
+  let touchedDeck = false;
+  let touchedMistakes = false;
+  let touchedSr = false;
+  let touchedWeak = false;
+
+  if (Array.isArray(S.qs)) {
+    for (let i = 0; i < S.qs.length; i++) {
+      if (validQuestion(S.qs[i]) && qid(S.qs[i]) === targetId) {
+        S.qs[i] = patch(S.qs[i]);
+        touchedDeck = true;
+      }
+    }
+  }
+  if (Array.isArray(S.mistakes)) {
+    for (let i = 0; i < S.mistakes.length; i++) {
+      if (validQuestion(S.mistakes[i]) && qid(S.mistakes[i]) === targetId) {
+        S.mistakes[i] = patch(S.mistakes[i]);
+        touchedMistakes = true;
+      }
+    }
+  }
+  if (Array.isArray(S.sr)) {
+    for (let i = 0; i < S.sr.length; i++) {
+      if (S.sr[i] && validQuestion(S.sr[i].s) && qid(S.sr[i].s) === targetId) {
+        S.sr[i] = { ...S.sr[i], s: patch(S.sr[i].s) };
+        touchedSr = true;
+      }
+    }
+  }
+  if (Array.isArray(S.weakPack)) {
+    for (let i = 0; i < S.weakPack.length; i++) {
+      if (validQuestion(S.weakPack[i]) && qid(S.weakPack[i]) === targetId) {
+        S.weakPack[i] = patch(S.weakPack[i]);
+        touchedWeak = true;
+      }
+    }
+  }
+
+  const jobs = [];
+  if (touchedDeck) jobs.push(saveActiveDeck());
+  if (touchedMistakes) jobs.push(saveMistakes());
+  if (touchedSr) jobs.push(saveSRAndStats());
+  if (touchedWeak) jobs.push(saveWeakPack(S.weakPack));
+  if (jobs.length) await Promise.all(jobs);
+  return jobs.length > 0;
 }
 
 // === Migration from v1 localStorage ===
@@ -847,10 +911,13 @@ export function formatDeckMarkdown(title, questions, pairs = []) {
   if (questions.length) {
     lines.push('## Sorular', '');
     questions.forEach((q, i) => {
-      lines.push(`${i + 1}. **${q.q}** *(Konu: ${q.t || 'Genel'}, Tür: ${q.type || 'mcq'})*`);
+      const srcTag = q.src ? `, Kaynak: ${q.src}` : '';
+      lines.push(`${i + 1}. **${q.q}** *(Konu: ${q.t || 'Genel'}, Tür: ${q.type || 'mcq'}${srcTag})*`);
+      const hasOe = Array.isArray(q.oe) && q.oe.some(Boolean);
       q.o.forEach((opt, j) => {
         const mark = j === q.a ? ' ✓' : '';
-        lines.push(`   - ${opt}${mark}`);
+        const exp = hasOe && q.oe[j] ? ` — _${String(q.oe[j]).trim()}_` : '';
+        lines.push(`   - ${opt}${mark}${exp}`);
       });
       if (q.e) lines.push(`   > ${q.e}`);
       lines.push('');
@@ -868,9 +935,19 @@ function csvCell(v) {
 }
 
 export function formatDeckCSV(questions) {
-  const header = ['Tur', 'Konu', 'Soru', 'Dogru Cevap', 'Secenekler', 'Aciklama'].map(csvCell).join(',');
+  const header = ['Tur', 'Konu', 'Kaynak', 'Zorluk', 'Soru', 'Dogru Cevap', 'Secenekler', 'Aciklama', 'Sik Aciklamalari'].map(csvCell).join(',');
   const rows = questions.map((q) =>
-    [q.type || 'mcq', q.t || 'Genel', q.q, q.o[q.a] ?? '', q.o.join(' | '), q.e || ''].map(csvCell).join(',')
+    [
+      q.type || 'mcq',
+      q.t || 'Genel',
+      q.src || '',
+      q.diff || '',
+      q.q,
+      q.o[q.a] ?? '',
+      q.o.join(' | '),
+      q.e || '',
+      Array.isArray(q.oe) ? q.oe.join(' | ') : ''
+    ].map(csvCell).join(',')
   );
   // UTF-8 BOM for clean Excel Turkish character support
   return '\uFEFF' + [header, ...rows].join('\r\n');

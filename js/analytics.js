@@ -6,11 +6,11 @@
 import { S, $, el, qid, resetView, validQuestion } from './state.js';
 import { getBackend, getStorageEstimate, loadFolderState, migrateFromV1 } from './db.js';
 import { getGeminiModel, getKeySource, checkLocalProxy, isLocalHost } from './ai.js';
-import { dueList, validStats, estimateRetention, getForgottenItems, getTopicMastery, getSeenCache } from './sr.js';
+import { dueList, validStats, estimateRetention, getForgottenItems, getTopicMastery, getSeenCache, getTopDistractors } from './sr.js';
 import { round, menu, cards } from './games.js';
 import { playSound } from './audio.js';
 
-export const SW_CACHE_VERSION = 'ders-avi-v15';
+export const SW_CACHE_VERSION = 'ders-avi-v16';
 const SPRINT_CFG_STORAGE = 'sprint_cfg';
 
 function svgEl(tag, attrs, parent, text) {
@@ -106,6 +106,15 @@ export function dashboard() {
       btn.type = 'button';
       btn.onclick = () => cards(false, true);
     }
+  }
+
+  const topDistractors = getTopDistractors(5);
+  if (topDistractors.length) {
+    const dBox = el('div', '', 'distractor-list');
+    el('h3', '⚠️ En sık yanıltan çeldiriciler', '', dBox);
+    topDistractors.forEach((d) => {
+      el('div', `“${d.distractor}” → Doğrusu: ${d.right} (${d.count}x${d.topic ? ' · ' + d.topic : ''})`, 'hint', dBox);
+    });
   }
 
   // Interactive Topic Mastery Heatmap & SVG Bars
