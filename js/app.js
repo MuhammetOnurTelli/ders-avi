@@ -2,7 +2,7 @@
 
 import { S, $, el, say, registerNav, resetView } from './state.js';
 import { initDB, currentStreak } from './db.js';
-import { extractPdfText, getSample, aiErrorMsg, loadDeck } from './ai.js';
+import { extractPdfText, getSample, aiErrorMsg, loadDeck, resumeIncompleteBank, splitNote, COVERAGE_PRESETS } from './ai.js';
 import { menu, round, report, reloadPart, exam } from './games.js';
 import { showLib, showFolders, openFolder, initAIPanel, initBackupUI, initSettingsDrawer, openSettingsDrawer, closeSettingsDrawer } from './ui.js';
 import { dashboard, initSprintTimer, initDiagnostics, refreshDiagnostics } from './analytics.js';
@@ -33,14 +33,17 @@ registerNav({
   printSheet: printStudySheet,
   renderPlanner,
   openSettings: openSettingsDrawer,
-  syncFocusHud
+  syncFocusHud,
+  resumeBank: resumeIncompleteBank
 });
 
 function counted() {
-  const n = $('text').value.trim().length;
-  const words = n ? $('text').value.trim().split(/\s+/).filter(Boolean).length : 0;
+  const txt = $('text').value.trim();
+  const n = txt.length;
+  const words = n ? txt.split(/\s+/).filter(Boolean).length : 0;
+  const chunks = n > 9000 ? splitNote(txt).length : (n ? 1 : 0);
   $('count').textContent = n
-    ? `${n} karakter · ${words} kelime` + (n < 200 ? ' (en az 200 gerekli)' : n > 12000 ? ' (bölümlere ayrılacak)' : '')
+    ? `${n} karakter · ${words} kelime` + (n < 200 ? ' (en az 200 gerekli)' : chunks > 1 ? ` (~${chunks} bölüm, otomatik taranacak)` : '')
     : '';
   try { localStorage.setItem('draft', $('text').value); } catch {}
 }
@@ -199,6 +202,28 @@ function bindEvents() {
   if (!$('level').value) $('level').value = 'orta';
   $('level').onchange = () => { try { localStorage.setItem('level', $('level').value); } catch {} };
 
+  if ($('coverage')) {
+    try {
+      const savedCov = localStorage.getItem('coverage_preset');
+      if (savedCov && COVERAGE_PRESETS[savedCov]) $('coverage').value = savedCov;
+    } catch {}
+    $('coverage').onchange = () => {
+      const cov = $('coverage').value;
+      try { localStorage.setItem('coverage_preset', cov); } catch {}
+      if ($('qcap') && COVERAGE_PRESETS[cov]) {
+        $('qcap').value = String(COVERAGE_PRESETS[cov].defaultCap);
+        try { localStorage.setItem('qcap_val', $('qcap').value); } catch {}
+      }
+    };
+  }
+  if ($('qcap')) {
+    try {
+      const savedCap = localStorage.getItem('qcap_val');
+      if (savedCap) $('qcap').value = savedCap;
+    } catch {}
+    $('qcap').onchange = () => { try { localStorage.setItem('qcap_val', $('qcap').value); } catch {} };
+  }
+
   $('go').onclick = () => {
     S.part = 0;
     S.full = $('text').value.trim();
@@ -213,6 +238,8 @@ function bindEvents() {
     const cut = [];
     let n = 0;
     let ocrTotal = 0;
+    let pdfPagesTotal = 0;
+    let strippedTotal = 0;
     let noteErr = '';
     const pageRange = $('pdf-range')?.value.trim() || '';
     const enableOcr = Boolean($('pdf-ocr')?.checked);
@@ -232,6 +259,8 @@ function bindEvents() {
           const res = await extractPdfText(f, { pageRange, enableOcr, onStatus: say });
           out = res.text;
           ocrTotal += res.ocrCount;
+          pdfPagesTotal += res.pageCount || 0;
+          strippedTotal += res.strippedHeaders || 0;
           if (res.cut) cut.push(f.name);
         } else {
           out = await f.text();
@@ -256,6 +285,7 @@ function bindEvents() {
     }
     say(
       `${n} dosya eklendi.` +
+      (pdfPagesTotal ? ` (${pdfPagesTotal} PDF sayfası okundu` + (strippedTotal ? `, ${strippedTotal} tekrarlı üst/alt bilgi temizlendi` : '') + '.)' : '') +
       (ocrTotal ? ` (${ocrTotal} taranmış sayfa OCR ile okundu.)` : '') +
       (bad.length ? ' Okunamayan: ' + bad.join(', ') + ' (taranmış PDF ise OCR kutusunu işaretle ya da fotoğraf yükle)' : '') +
       (cut.length ? ' Çok uzun olduğu için yalnızca başı alındı: ' + cut.join(', ') : '') +

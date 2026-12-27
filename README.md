@@ -13,7 +13,7 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 - `js/sr.js` — Aralıklı tekrar (Leitner), konu ustalığı, unutulma riski tespiti, kavram görülme durumu ve kavram karıştırma kaydı (`recordConfusion`)
 - `js/audio.js` — Web Audio API dokunsal ses efektleri (`data-calm` ve `prefers-reduced-motion` uyumlu)
 - `js/rich.js` — Çevrimdışı güvenli kod/matematik/vurgu oluşturucu (`renderRich`, `innerHTML` yok) ve Web Speech API TTS (`0.8x–1.5x`) + Türkçe (`tr-TR`) STT
-- `js/ai.js` — Düzen-duyarlı PDF çıkarıcı, sayfa aralığı seçimi, isteğe bağlı kanvas OCR, Gemini/Claude istemcisi (geri çekilme/retry, `responseSchema`, JSON onarım + `salvage`), `resetAI()` ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `order`)
+- `js/ai.js` — Tam doküman PDF çıkarıcı (`[Sayfa N]` işaretleri, tekrarlı üst/alt bilgi temizliği, sayfa aralığı, isteğe bağlı kanvas OCR), tarama ön ayarları (**Hızlı / Kapsamlı / Tam Tarama**), sınırlı paralellikli çok aşamalı soru bankası üreticisi (canlı ilerleme, `429` geri çekilme, `AbortController`, bölüm bazlı IndexedDB kayıt/kaldığı yerden devam), yakın kopya temizleme (`dedupeQuestions`), konu dengeleme (`balanceAndCapQuestions`), kavram birleştirme (`mergeConceptPairs`) ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `compare`, `order`)
 - `js/v3.js` — Sınav Takvimi, Son 24 Saat Hızlı Tekrar, Feynman Modu, Kör Nokta Avcısı, Başarımlar & Canavar Koleksiyonu, tema seçici, `.dersavi.json` deste paylaşımı/içe aktarma, yazdırma ve Komut Paleti (`Ctrl+K` / `Cmd+K`)
 - `js/games.js` — Canavar Savaşı v2, Sınav Simülasyonu + Zayıf Halka Paketi, Macera v2, Bilgi Kartları v2 (Leitner 5 kutu), Eşleştirme v2, Yıldırım v2, Kavram Haritası, Açık Uçlu, Öğretmen, Özet ve Konu Raporu
 - `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma/paylaşma), ders klasörleri, Yapay Zekâ ayarları ve Yedek v2 arayüzü
@@ -21,7 +21,7 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 - `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`Ctrl+K`/`Cmd+K`, `1–4`, `Space`/`Enter`, `E`/`K`/`B`, `Esc`) ve Service Worker kaydı
 - `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi — **21** rota, loopback `Host` kontrolü ve anahtar redaksiyonu)
 - `manifest.webmanifest` — PWA tanımı (`any` + `maskable` ikonlar, `orientation: any`, göreli `./` yolları)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v13`, **20** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v14`, **20** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

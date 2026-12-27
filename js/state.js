@@ -102,6 +102,7 @@ export const S = {
   },
   examPlan: null,
   confusions: [],
+  bankMeta: null,
   // Navigation callbacks (registered by app.js)
   nav: {
     showLib: () => {},
@@ -122,7 +123,8 @@ export const S = {
     printSheet: () => {},
     renderPlanner: () => {},
     openSettings: () => {},
-    syncFocusHud: () => {}
+    syncFocusHud: () => {},
+    resumeBank: () => {}
   }
 };
 

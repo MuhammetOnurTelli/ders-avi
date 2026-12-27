@@ -7,7 +7,7 @@
 // - Blitz, Concept Map, Written, Teach, Summary, Menu, Topic Report
 
 import { S, $, mix, qid, el, validQuestion, resetView, setSafeInterval, setSafeTimeout, beginAbort, endAbort } from './state.js';
-import { saveXPAndStreak, currentStreak, saveWeakPack, saveBadge, logSession, delSet } from './db.js';
+import { saveXPAndStreak, currentStreak, saveWeakPack, saveBadge, logSession, delSet, saveBankMeta } from './db.js';
 import { dueList, validStats, track, remember, forget, weakSpot, STATES, loadSeenMap, getSeenCache, markSeen, recordConfusion } from './sr.js';
 import { getSample, aiErrorMsg, loadDeck } from './ai.js';
 import { playSound } from './audio.js';
@@ -75,7 +75,8 @@ export function menu() {
   const info = document.createElement('div');
   info.textContent =
     'Seviye ' + (1 + Math.floor(S.xp / 500)) + ', ' + (S.xp % 500) + ' / 500 XP · Seri: ' +
-    currentStreak() + ' gün · Bölüm ' + (S.part + 1) + ' / ' + S.parts;
+    currentStreak() + ' gün · ' + S.qs.length + ' soru · ' + (S.pairs?.length || 0) + ' kavram' +
+    (S.parts > 1 ? ' · ' + S.parts + ' bölüm' : '');
   const bar = document.createElement('div');
   bar.className = 'hp';
   const fill = document.createElement('i');
@@ -83,6 +84,9 @@ export function menu() {
   bar.append(fill);
   top.append(info, bar);
 
+  if (S.bankMeta && S.bankMeta.missingCount > 0) {
+    el('button', `⚡ Kapsamlı Havuzu Bitir / Eksik Bölümleri Tara (${S.bankMeta.completedCount}/${S.bankMeta.totalChunks})`, 'due').onclick = () => S.nav.resumeBank();
+  }
   const due = dueList();
   if (due.length) el('button', 'Bugünkü tekrar: ' + due.length + ' soru', 'due').onclick = () => round(due.map((x) => x.s));
   if (S.weakPack?.length) {
@@ -180,7 +184,11 @@ export function menu() {
   el('h2', 'Not');
   if (S.part + 1 < S.parts) el('button', 'Sonraki bölüm').onclick = () => reloadPart(S.part + 1);
   if (S.part > 0) el('button', 'Önceki bölüm').onclick = () => reloadPart(S.part - 1);
-  el('button', 'Yeni sorular üret').onclick = async () => { await delSet(S.key); reloadPart(S.part); };
+  el('button', 'Yeni sorular üret').onclick = async () => {
+    await delSet(S.key);
+    if (S.key?.startsWith('set:bank:')) await saveBankMeta(null);
+    reloadPart(S.part);
+  };
   el('button', '🖨 Çalışma Kâğıdı / Bilgi Kartı Yazdır').onclick = () =>
     pick('Ne yazdırmak istersin?', [
       ['Çalışma Kâğıdı (Sorular + Cevap Anahtarı)', () => S.nav.printSheet('sheet')],
@@ -256,6 +264,7 @@ function typeLabel(t) {
   if (t === 'tf') return 'Doğru / Yanlış';
   if (t === 'cloze') return 'Boşluk Doldurma';
   if (t === 'order') return 'Sıralama';
+  if (t === 'compare') return 'Karşılaştırma / Neden-Sonuç';
   return 'Çoktan Seçmeli';
 }
 

@@ -85,10 +85,27 @@
                 <option value="sinav">Sınav</option>
               </select>
             </label>
+            <label class="hint">Tarama:
+              <select id="coverage">
+                <option value="quick">Hızlı</option>
+                <option value="comprehensive" selected>Kapsamlı</option>
+                <option value="full">Tam Tarama (Tüm PDF)</option>
+              </select>
+            </label>
+            <label class="hint">Soru üst sınırı:
+              <select id="qcap">
+                <option value="20">20</option>
+                <option value="40" selected>40</option>
+                <option value="60">60</option>
+                <option value="80">80</option>
+                <option value="120">120</option>
+              </select>
+            </label>
             <span id="count" class="hint mono"></span>
           </div>
           <button class="main" id="go" type="button">Oyunları hazırla</button>
         </div>
+        <div id="gen-prog" class="hp gen-prog" hidden><i></i></div>
         <p id="msg" role="status" aria-live="polite" aria-atomic="true"></p>
       </div>
 

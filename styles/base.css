@@ -335,6 +335,22 @@ main:has(#game:not([hidden])) #sprint-reset { display: none; }
   margin-top: 10px;
 }
 .intake-foot button.main { margin: 0; }
+.gen-prog {
+  height: 6px;
+  margin: 8px 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.gen-prog i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
 #msg { margin: 8px 0 0; font-size: 0.86rem; color: var(--muted); min-height: 1.2em; }
 #msg.wait { color: var(--ink); }
 #msg.wait::before {

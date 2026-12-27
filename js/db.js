@@ -349,7 +349,7 @@ export async function listAllSets() {
 export async function loadFolderState(folderName = S.folder) {
   S.folder = folderName || '';
   await kvSet('folder', [S.folder]);
-  const [wrong, sr, stats, libNotes, sessions, weakPack, examPlan, confusions] = await Promise.all([
+  const [wrong, sr, stats, libNotes, sessions, weakPack, examPlan, confusions, bankMeta] = await Promise.all([
     kvGet(folderKey('wrong', S.folder), []),
     kvGet(folderKey('sr', S.folder), []),
     kvGet(folderKey('stats', S.folder), []),
@@ -357,7 +357,8 @@ export async function loadFolderState(folderName = S.folder) {
     listSessions(S.folder),
     kvGet(folderKey('weak', S.folder), []),
     kvGet(folderKey('exam', S.folder), null),
-    kvGet(folderKey('confuse', S.folder), [])
+    kvGet(folderKey('confuse', S.folder), []),
+    kvGet(folderKey('bank_meta', S.folder), null)
   ]);
   S.mistakes = Array.isArray(wrong) ? wrong.filter(validQuestion) : [];
   S.sr = Array.isArray(sr) ? sr.filter((x) => x && validQuestion(x.s) && Number.isFinite(x.due)) : [];
@@ -371,6 +372,7 @@ export async function loadFolderState(folderName = S.folder) {
   S.confusions = Array.isArray(confusions)
     ? confusions.filter((c) => c && typeof c.a === 'string' && typeof c.b === 'string' && Number.isFinite(c.count) && c.count > 0)
     : [];
+  S.bankMeta = bankMeta && typeof bankMeta === 'object' && typeof bankMeta.id === 'string' ? bankMeta : null;
 }
 
 export async function saveXPAndStreak(addAmount = 0) {
@@ -472,6 +474,30 @@ export async function saveAchievements() {
 
 export async function saveBestiary() {
   await kvSet('bestiary', normalizeBestiary(S.bestiary));
+}
+
+export async function saveBankMeta(meta, folder = S.folder) {
+  if (!meta) {
+    S.bankMeta = null;
+    await kvDel(folderKey('bank_meta', folder));
+    return null;
+  }
+  const clean = {
+    id: String(meta.id || ''),
+    noteHash: String(meta.noteHash || ''),
+    totalChunks: Math.max(0, Math.round(Number(meta.totalChunks) || 0)),
+    completedCount: Math.max(0, Math.round(Number(meta.completedCount) || 0)),
+    missingCount: Math.max(0, Math.round(Number(meta.missingCount) || 0)),
+    qCount: Math.max(0, Math.round(Number(meta.qCount) || 0)),
+    pCount: Math.max(0, Math.round(Number(meta.pCount) || 0)),
+    coverage: String(meta.coverage || 'comprehensive'),
+    level: String(meta.level || 'orta'),
+    qcap: Math.max(10, Math.min(120, Math.round(Number(meta.qcap) || 40))),
+    updatedAt: Date.now()
+  };
+  S.bankMeta = clean;
+  await kvSet(folderKey('bank_meta', folder), clean);
+  return clean;
 }
 
 // === Migration from v1 localStorage ===
@@ -602,6 +628,7 @@ function isSafeKvKey(key) {
     key === 'exam' || key.startsWith('exam:') ||
     key === 'confuse' || key.startsWith('confuse:') ||
     key === 'plan_done' || key.startsWith('plan_done:') ||
+    key === 'bank_meta' || key.startsWith('bank_meta:') ||
     key.startsWith('seen:')
   );
 }

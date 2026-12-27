@@ -50,6 +50,11 @@ export function renderStudioSide() {
     el('span', l, '', k);
   });
 
+  if (S.bankMeta && S.bankMeta.missingCount > 0) {
+    const b = el('button', `⚡ Kapsamlı Havuzu Bitir (${S.bankMeta.completedCount}/${S.bankMeta.totalChunks} bölüm)`, 'due side-cta', deck);
+    b.type = 'button';
+    b.onclick = () => S.nav.resumeBank();
+  }
   const due = dueList();
   if (due.length) {
     const b = el('button', 'Bugünkü tekrar (' + due.length + ' soru)', 'due side-cta', deck);
