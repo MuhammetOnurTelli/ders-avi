@@ -65,7 +65,7 @@
 
         <label class="dropzone" id="dropzone" for="file">
           <span class="dz-title">PDF, TXT, MD veya not fotoğrafı bırak ya da seç</span>
-          <span class="dz-sub">Maksimum 20 MB · Çoklu dosya desteklenir</span>
+          <span class="dz-sub">Büyük PDF destekli (sayfa sayfa IndexedDB’ye kaydedilir) · Çoklu dosya doğrudan aktif derse eklenir</span>
           <input type="file" id="file" accept=".pdf,.txt,.md,image/jpeg,image/png,image/webp" multiple>
         </label>
 
@@ -103,7 +103,10 @@
             </label>
             <span id="count" class="hint mono"></span>
           </div>
-          <button class="main" id="go" type="button">Oyunları hazırla</button>
+          <div class="row">
+            <button class="small" id="save-note-btn" type="button">Notu Derse Kaydet</button>
+            <button class="main" id="go" type="button">Ders Havuzunu Hazırla / Eksikleri Tara</button>
+          </div>
         </div>
         <div id="gen-prog" class="hp gen-prog" hidden><i></i></div>
         <p id="msg" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -200,8 +203,10 @@
           <label class="hint check-lbl"><input type="radio" name="bmode" value="overwrite"> Üzerine yaz</label>
         </div>
         <div class="row">
-          <button class="main" id="export" type="button">Yedek kopyala</button>
-          <button class="small" id="export-dl" type="button">JSON indir</button>
+          <button class="main" id="export" type="button">Tam yedek kopyala</button>
+          <button class="small" id="export-dl" type="button">Tam yedek indir</button>
+          <button class="small" id="export-lite-dl" type="button">Hafif yedek (İlerleme)</button>
+          <button class="small" id="export-course-dl" type="button">Ders destesi (.dersavi.json)</button>
           <button class="main" id="import" type="button">Geri yükle</button>
         </div>
         <p id="bmsg" role="status" aria-live="polite" aria-atomic="true" class="hint"></p>

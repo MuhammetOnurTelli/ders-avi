@@ -10,7 +10,7 @@ import { dueList, validStats, estimateRetention, getForgottenItems, getTopicMast
 import { round, menu, cards } from './games.js';
 import { playSound } from './audio.js';
 
-export const SW_CACHE_VERSION = 'ders-avi-v16';
+export const SW_CACHE_VERSION = 'ders-avi-v17';
 const SPRINT_CFG_STORAGE = 'sprint_cfg';
 
 function svgEl(tag, attrs, parent, text) {
@@ -419,6 +419,7 @@ export async function refreshDiagnostics() {
   [
     ['Depolama', getBackend()],
     ['Kullanım', usageStr],
+    ['Aktif Ders', `${S.folder || 'Genel'} (${S.lib?.length || 0} doküman · ${S.allCourseQs?.length || S.qs?.length || 0} soru)`],
     ['Service Worker', swStatus],
     ['Önbellek', cacheKeys],
     ['Yerel Proxy', proxyInfo],

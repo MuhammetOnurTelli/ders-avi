@@ -82,6 +82,28 @@ export function getBackend() {
   return backend;
 }
 
+export function formatBytes(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function isQuotaError(e) {
+  return e?.name === 'QuotaExceededError' || e?.code === 22 || /quota/i.test(String(e?.message || ''));
+}
+
+function quotaErr() {
+  return {
+    code: 'quota_exceeded',
+    message: 'Tarayıcı depolama kotası doldu. Kullanılmayan PDF’leri silebilir veya dersi .dersavi.json olarak dışa aktarabilirsin.'
+  };
+}
+
+export const docSetKey = (docId) => 'set:doc:' + docId;
+export const manualSetKey = (folder = S.folder) => 'set:manual:' + (folder || 'genel');
+
 export function noteStats(text) {
   const clean = String(text || '').trim();
   const words = clean ? clean.split(/\s+/).filter(Boolean).length : 0;
@@ -139,12 +161,13 @@ export async function putSet(id, data) {
   const row = { id, data, updatedAt: Date.now() };
   memStore.sets.set(id, row);
   if (idb) {
-    try { await idbOp('sets', 'readwrite', (s) => s.put(row)); } catch {}
+    try { await idbOp('sets', 'readwrite', (s) => s.put(row)); }
+    catch (e) { if (isQuotaError(e)) throw quotaErr(); }
   } else {
     try { lsSet(id, JSON.stringify(data)); } catch {}
   }
   const prev = await kvGet('sets', []);
-  const order = [id, ...(Array.isArray(prev) ? prev : []).filter((x) => x !== id)].slice(0, 40);
+  const order = [id, ...(Array.isArray(prev) ? prev : []).filter((x) => x !== id)].slice(0, 200);
   await kvSet('sets', order);
 }
 
@@ -156,25 +179,34 @@ export async function delSet(id) {
   lsDel(id);
 }
 
-// === Note Chunks Store ===
-export async function putChunks(noteHash, chunks) {
-  if (!noteHash || !Array.isArray(chunks)) return;
-  const row = { id: noteHash, chunks: chunks.slice(0, 40), updatedAt: Date.now() };
-  memStore.chunks.set(noteHash, row);
+// === Note Chunks Store (no 40-chunk cap for full large PDFs) ===
+export async function putChunks(chunkKey, chunks) {
+  if (!chunkKey || !Array.isArray(chunks)) return;
+  const row = { id: chunkKey, chunks: [...chunks], updatedAt: Date.now() };
+  memStore.chunks.set(chunkKey, row);
   if (idb) {
-    try { await idbOp('chunks', 'readwrite', (s) => s.put(row)); } catch {}
+    try { await idbOp('chunks', 'readwrite', (s) => s.put(row)); }
+    catch (e) { if (isQuotaError(e)) throw quotaErr(); }
   }
 }
 
-export async function getChunks(noteHash) {
-  if (!noteHash) return null;
+export async function getChunks(chunkKey) {
+  if (!chunkKey) return null;
   if (idb) {
     try {
-      const row = await idbOp('chunks', 'readonly', (s) => s.get(noteHash));
+      const row = await idbOp('chunks', 'readonly', (s) => s.get(chunkKey));
       if (row?.chunks) return row.chunks;
     } catch {}
   }
-  return memStore.chunks.get(noteHash)?.chunks || null;
+  return memStore.chunks.get(chunkKey)?.chunks || null;
+}
+
+export async function delChunks(chunkKey) {
+  if (!chunkKey) return;
+  memStore.chunks.delete(chunkKey);
+  if (idb) {
+    try { await idbOp('chunks', 'readwrite', (s) => s.delete(chunkKey)); } catch {}
+  }
 }
 
 export async function listAllChunks() {
@@ -206,21 +238,59 @@ export async function listAllNotes() {
   return [...memStore.notes.values()];
 }
 
-export async function saveNote({ text, title = '', folder = S.folder, tags = [], pinned = false, id = null }) {
+export async function getNoteById(id) {
+  if (!id) return null;
+  if (idb) {
+    try {
+      const n = await idbOp('notes', 'readonly', (s) => s.get(id));
+      if (n) return n;
+    } catch {}
+  }
+  return memStore.notes.get(id) || null;
+}
+
+export async function saveDocument({
+  text,
+  title = '',
+  fileName = '',
+  docType = 'note',
+  fileSize = 0,
+  pageCount = 0,
+  folder = S.folder,
+  tags = [],
+  pinned = false,
+  id = null,
+  chunks = null,
+  status = 'stored',
+  qCount = 0,
+  pCount = 0,
+  indexedChunks = 0,
+  totalChunks = 0
+}) {
   const cleanText = String(text || '').trim();
   if (!cleanText) return { note: null, duplicate: false };
   const h = hash(cleanText);
   const existing = (await listNotes(folder)).find((n) => (id ? n.id === id : n.hash === h));
   const stats = noteStats(cleanText);
   const now = Date.now();
+  const safeType = ['pdf', 'txt', 'md', 'image', 'note'].includes(docType) ? docType : 'note';
+  const cleanTitle = (title || fileName || existing?.title || cleanText.replace(/\s+/g, ' ').slice(0, 56)).trim().slice(0, 80);
+  const chunkArr = Array.isArray(chunks) ? chunks : null;
   const note = existing
     ? {
         ...existing,
-        title: title ? title.trim().slice(0, 60) : existing.title,
+        title: title ? title.trim().slice(0, 80) : existing.title,
+        fileName: fileName || existing.fileName || existing.title,
+        docType: safeType !== 'note' ? safeType : (existing.docType || 'note'),
+        fileSize: fileSize || existing.fileSize || cleanText.length,
+        pageCount: pageCount || existing.pageCount || 0,
         text: cleanText,
+        preview: cleanText.slice(0, 400),
         hash: h,
         words: stats.words,
         readMin: stats.readMin,
+        chars: stats.chars,
+        chunkCount: chunkArr ? chunkArr.length : (existing.chunkCount || 0),
         tags: Array.isArray(tags) && tags.length ? normalizeTags(tags) : existing.tags || [],
         pinned: typeof pinned === 'boolean' ? pinned : existing.pinned,
         updatedAt: now
@@ -228,11 +298,23 @@ export async function saveNote({ text, title = '', folder = S.folder, tags = [],
     : {
         id: 'n:' + now + ':' + Math.random().toString(36).slice(2, 7),
         folder: folder || '',
-        title: (title || cleanText.replace(/\s+/g, ' ').slice(0, 48)).trim(),
+        title: cleanTitle,
+        fileName: fileName || cleanTitle,
+        docType: safeType,
+        fileSize: fileSize || cleanText.length,
+        pageCount: pageCount || 0,
         text: cleanText,
+        preview: cleanText.slice(0, 400),
         hash: h,
         words: stats.words,
         readMin: stats.readMin,
+        chars: stats.chars,
+        chunkCount: chunkArr ? chunkArr.length : 0,
+        status: status || 'stored',
+        qCount: qCount || 0,
+        pCount: pCount || 0,
+        indexedChunks: indexedChunks || 0,
+        totalChunks: totalChunks || (chunkArr ? chunkArr.length : 0),
         tags: normalizeTags(tags),
         pinned: Boolean(pinned),
         createdAt: now,
@@ -240,17 +322,22 @@ export async function saveNote({ text, title = '', folder = S.folder, tags = [],
       };
   memStore.notes.set(note.id, note);
   if (idb) {
-    try { await idbOp('notes', 'readwrite', (s) => s.put(note)); } catch {}
+    try { await idbOp('notes', 'readwrite', (s) => s.put(note)); }
+    catch (e) { if (isQuotaError(e)) throw quotaErr(); }
+  }
+  if (chunkArr) {
+    await putChunks(note.id, chunkArr);
   }
   await syncLegacyLib(folder);
   return { note, duplicate: Boolean(existing && !id) };
 }
 
+export async function saveNote(opts) {
+  return saveDocument(opts);
+}
+
 export async function updateNote(id, patch) {
-  let note = memStore.notes.get(id) || null;
-  if (!note && idb) {
-    try { note = await idbOp('notes', 'readonly', (s) => s.get(id)); } catch {}
-  }
+  const note = await getNoteById(id);
   if (!note) return null;
   const updated = {
     ...note,
@@ -260,8 +347,51 @@ export async function updateNote(id, patch) {
   };
   memStore.notes.set(id, updated);
   if (idb) {
-    try { await idbOp('notes', 'readwrite', (s) => s.put(updated)); } catch {}
+    try { await idbOp('notes', 'readwrite', (s) => s.put(updated)); }
+    catch (e) { if (isQuotaError(e)) throw quotaErr(); }
   }
+  return updated;
+}
+
+export async function renameDocument(id, newTitle) {
+  const clean = String(newTitle || '').trim().slice(0, 80);
+  if (!clean) return null;
+  const note = await updateNote(id, { title: clean });
+  if (!note) return null;
+  const sKey = docSetKey(id);
+  const existingSet = await getSet(sKey);
+  if (existingSet && Array.isArray(existingSet.s)) {
+    const shortName = clean.slice(0, 38);
+    const updatedQs = existingSet.s.map((q) => {
+      if (!q || typeof q !== 'object') return q;
+      const rawSrc = String(q.src || '');
+      const sep = rawSrc.indexOf(' · ');
+      const pagePart = sep >= 0 ? rawSrc.slice(sep + 3) : (/^Sayfa\s/i.test(rawSrc) ? rawSrc : '');
+      return {
+        ...q,
+        docId: id,
+        docName: clean,
+        src: pagePart ? `${shortName} · ${pagePart}` : shortName
+      };
+    });
+    await putSet(sKey, { ...existingSet, s: updatedQs });
+  }
+  return note;
+}
+
+export async function moveDocumentToCourse(id, targetFolder) {
+  const note = await getNoteById(id);
+  if (!note) return null;
+  const oldFolder = note.folder || '';
+  const newFolder = String(targetFolder || '');
+  if (oldFolder === newFolder) return note;
+  const updated = await updateNote(id, { folder: newFolder });
+  const sKey = docSetKey(id);
+  const existingSet = await getSet(sKey);
+  if (existingSet && typeof existingSet === 'object') {
+    await putSet(sKey, { ...existingSet, folder: newFolder });
+  }
+  await Promise.all([syncLegacyLib(oldFolder), syncLegacyLib(newFolder)]);
   return updated;
 }
 
@@ -270,7 +400,43 @@ export async function deleteNote(id, folder = S.folder) {
   if (idb) {
     try { await idbOp('notes', 'readwrite', (s) => s.delete(id)); } catch {}
   }
-  await syncLegacyLib(folder);
+  await Promise.all([
+    delChunks(id),
+    delSet(docSetKey(id)),
+    syncLegacyLib(folder)
+  ]);
+}
+
+export async function loadCourseVaultData(folder = S.folder) {
+  const [docs, allSets] = await Promise.all([
+    listNotes(folder),
+    listAllSets()
+  ]);
+  const docIds = new Set(docs.map((d) => d.id));
+  const docHashes = new Set(docs.map((d) => d.hash).filter(Boolean));
+  const docSets = new Map();
+  const legacyByHash = new Map();
+  let manualSet = null;
+  const mKey = manualSetKey(folder);
+
+  for (const row of allSets) {
+    if (!row?.id || !row?.data) continue;
+    if (row.id === mKey) {
+      manualSet = row.data;
+    } else if (row.id.startsWith('set:doc:')) {
+      const id = row.id.slice(8);
+      if (docIds.has(id)) docSets.set(id, row.data);
+    } else if (row.id.startsWith('set:bank:')) {
+      const h = row.data.noteHash;
+      if (h && docHashes.has(h) && Array.isArray(row.data.s) && row.data.s.length) {
+        const prev = legacyByHash.get(h);
+        if (!prev || (row.data.s.length > (prev.s?.length || 0))) {
+          legacyByHash.set(h, row.data);
+        }
+      }
+    }
+  }
+  return { docs, docSets, manualSet, legacyByHash };
 }
 
 export function normalizeTags(tags) {
@@ -290,8 +456,9 @@ export function normalizeTags(tags) {
 }
 
 async function syncLegacyLib(folder = S.folder) {
+  // Mirror only lightweight previews to localStorage so large PDFs never blow quota
   const notes = await listNotes(folder);
-  const libArr = notes.slice(0, 5).map((n) => ({ n: n.title.slice(0, 40), t: n.text }));
+  const libArr = notes.slice(0, 5).map((n) => ({ n: String(n.title || '').slice(0, 40), t: String(n.preview || n.text || '').slice(0, 1500) }));
   try { lsSet(folderKey('lib', folder), JSON.stringify(libArr)); } catch {}
 }
 
@@ -521,8 +688,26 @@ export async function saveCourseMeta(meta, folder = S.folder) {
 }
 
 export async function saveActiveDeck() {
-  const id = S.key || ('set:manual:' + (S.folder || 'genel'));
+  const id = S.key || manualSetKey(S.folder);
   S.key = id;
+  if (id.startsWith('course:')) {
+    // Never overwrite individual document sets when saving from a unified course view
+    const mKey = manualSetKey(S.folder);
+    const prev = await getSet(mKey);
+    const manualQs = (Array.isArray(S.allCourseQs) && S.allCourseQs.length ? S.allCourseQs : (S.qs || []))
+      .filter((q) => validQuestion(q) && !q.docId);
+    const manualPairs = (Array.isArray(S.allCoursePairs) && S.allCoursePairs.length ? S.allCoursePairs : (S.pairs || []))
+      .filter((p) => {
+        if (!Array.isArray(p) || p.length < 2) return false;
+        const owner = S.pairDocMap?.[String(p[0]).toLocaleLowerCase('tr')];
+        return !owner?.docId;
+      });
+    const merged = prev && typeof prev === 'object' && !Array.isArray(prev)
+      ? { ...prev, s: manualQs, p: manualPairs }
+      : { s: manualQs, p: manualPairs };
+    await putSet(mKey, merged);
+    return mKey;
+  }
   const prev = await getSet(id);
   const merged = prev && typeof prev === 'object' && !Array.isArray(prev)
     ? { ...prev, s: S.qs || [], p: S.pairs || [] }
@@ -548,42 +733,47 @@ export async function syncQuestionAcrossStores(updatedQ) {
   let touchedMistakes = false;
   let touchedSr = false;
   let touchedWeak = false;
+  let docSetOwner = updatedQ.docId || '';
 
-  if (Array.isArray(S.qs)) {
-    for (let i = 0; i < S.qs.length; i++) {
-      if (validQuestion(S.qs[i]) && qid(S.qs[i]) === targetId) {
-        S.qs[i] = patch(S.qs[i]);
-        touchedDeck = true;
+  const patchList = (arr) => {
+    let hit = false;
+    if (!Array.isArray(arr)) return false;
+    for (let i = 0; i < arr.length; i++) {
+      if (validQuestion(arr[i]) && qid(arr[i]) === targetId) {
+        if (!docSetOwner && arr[i].docId) docSetOwner = arr[i].docId;
+        arr[i] = patch(arr[i]);
+        hit = true;
       }
     }
-  }
-  if (Array.isArray(S.mistakes)) {
-    for (let i = 0; i < S.mistakes.length; i++) {
-      if (validQuestion(S.mistakes[i]) && qid(S.mistakes[i]) === targetId) {
-        S.mistakes[i] = patch(S.mistakes[i]);
-        touchedMistakes = true;
-      }
-    }
-  }
+    return hit;
+  };
+
+  if (patchList(S.qs)) touchedDeck = true;
+  if (patchList(S.allCourseQs)) touchedDeck = true;
+  if (patchList(S.mistakes)) touchedMistakes = true;
   if (Array.isArray(S.sr)) {
     for (let i = 0; i < S.sr.length; i++) {
       if (S.sr[i] && validQuestion(S.sr[i].s) && qid(S.sr[i].s) === targetId) {
+        if (!docSetOwner && S.sr[i].s.docId) docSetOwner = S.sr[i].s.docId;
         S.sr[i] = { ...S.sr[i], s: patch(S.sr[i].s) };
         touchedSr = true;
       }
     }
   }
-  if (Array.isArray(S.weakPack)) {
-    for (let i = 0; i < S.weakPack.length; i++) {
-      if (validQuestion(S.weakPack[i]) && qid(S.weakPack[i]) === targetId) {
-        S.weakPack[i] = patch(S.weakPack[i]);
-        touchedWeak = true;
-      }
-    }
-  }
+  if (patchList(S.weakPack)) touchedWeak = true;
 
   const jobs = [];
-  if (touchedDeck) jobs.push(saveActiveDeck());
+  if (docSetOwner) {
+    jobs.push((async () => {
+      const sk = docSetKey(docSetOwner);
+      const dSet = await getSet(sk);
+      if (dSet && Array.isArray(dSet.s) && patchList(dSet.s)) {
+        await putSet(sk, dSet);
+      }
+    })());
+  } else if (touchedDeck) {
+    jobs.push(saveActiveDeck());
+  }
   if (touchedMistakes) jobs.push(saveMistakes());
   if (touchedSr) jobs.push(saveSRAndStats());
   if (touchedWeak) jobs.push(saveWeakPack(S.weakPack));
@@ -726,7 +916,7 @@ function isSafeKvKey(key) {
   );
 }
 
-export async function exportBackupV2() {
+export async function exportBackupV2({ lite = false } = {}) {
   const kv = {};
   if (idb) {
     try {
@@ -754,19 +944,44 @@ export async function exportBackupV2() {
       }
     }
   }
-  const [notes, sets, chunks, sessions] = await Promise.all([
+  const sessions = await listAllSessions();
+  if (lite) {
+    const notes = await listAllNotes();
+    const notesMeta = notes.map((n) => ({
+      id: n.id,
+      folder: n.folder || '',
+      title: n.title || '',
+      docType: n.docType || 'note',
+      pageCount: n.pageCount || 0,
+      words: n.words || 0,
+      tags: n.tags || [],
+      pinned: Boolean(n.pinned),
+      status: n.status || 'stored',
+      qCount: n.qCount || 0,
+      pCount: n.pCount || 0
+    }));
+    return {
+      dersAvi: 2,
+      backupKind: 'lite',
+      exportedAt: new Date().toISOString(),
+      kv,
+      notesMeta,
+      sessions: sessions.slice(-200)
+    };
+  }
+  const [notes, sets, chunks] = await Promise.all([
     listAllNotes(),
     listAllSets(),
-    listAllChunks(),
-    listAllSessions()
+    listAllChunks()
   ]);
   return {
     dersAvi: 2,
+    backupKind: 'full',
     exportedAt: new Date().toISOString(),
     kv,
     notes,
-    sets: sets.slice(0, 40),
-    chunks: chunks.slice(0, 30),
+    sets: sets.slice(0, 100),
+    chunks: chunks.slice(0, 100),
     sessions: sessions.slice(-200)
   };
 }
@@ -791,15 +1006,20 @@ export function inspectBackup(rawText) {
     const rawKv = Object.keys(obj.kv);
     const kvCount = rawKv.filter(isSafeKvKey).length;
     const skipped = rawKv.length - kvCount;
+    const isLite = obj.backupKind === 'lite';
     const notesCount = Array.isArray(obj.notes) ? obj.notes.filter((n) => n && typeof n.text === 'string').length : 0;
+    const metaCount = Array.isArray(obj.notesMeta) ? obj.notesMeta.length : 0;
     const setsCount = Array.isArray(obj.sets) ? obj.sets.filter((s) => s && s.id && s.data?.s).length : 0;
     const chunksCount = Array.isArray(obj.chunks) ? obj.chunks.filter((c) => c && c.id && Array.isArray(c.chunks)).length : 0;
     const sessCount = Array.isArray(obj.sessions) ? obj.sessions.filter((s) => s && s.id && s.total > 0).length : 0;
     return {
       ok: true,
       version: 2,
+      backupKind: isLite ? 'lite' : 'full',
       skipped,
-      summary: `v2 yedeği · ${kvCount} ayar/SR · ${notesCount} not · ${setsCount} set · ${chunksCount} bölüm · ${sessCount} oturum${skipped ? ` (${skipped} hariç)` : ''} · API anahtarı yok`,
+      summary: isLite
+        ? `v2 hafif yedeği (ilerleme & ayarlar) · ${kvCount} ayar/SR · ${metaCount} doküman bilgisi · ${sessCount} oturum · API anahtarı yok`
+        : `v2 tam yedeği · ${kvCount} ayar/SR · ${notesCount} doküman · ${setsCount} set · ${chunksCount} bölüm · ${sessCount} oturum${skipped ? ` (${skipped} hariç)` : ''} · API anahtarı yok`,
       parsed: obj
     };
   }
@@ -811,19 +1031,23 @@ export async function applyBackup(inspected, mode = 'merge') {
   const overwrite = mode === 'overwrite';
 
   if (overwrite) {
+    const isLite = inspected.backupKind === 'lite';
+    const stores = isLite ? ['sessions', 'kv'] : ['notes', 'sets', 'chunks', 'sessions', 'kv'];
     if (idb) {
-      for (const storeName of ['notes', 'sets', 'chunks', 'sessions', 'kv']) {
+      for (const storeName of stores) {
         try { await idbOp(storeName, 'readwrite', (s) => s.clear()); } catch {}
       }
     }
-    memStore.notes.clear();
-    memStore.sets.clear();
-    memStore.chunks.clear();
+    if (!isLite) {
+      memStore.notes.clear();
+      memStore.sets.clear();
+      memStore.chunks.clear();
+    }
     memStore.sessions.clear();
     memStore.kv.clear();
     // Also clear legacy backupable keys in localStorage while NEVER touching API keys/prefs
     for (const k of lsKeys()) {
-      if (k.startsWith('set:') || isSafeKvKey(k)) lsDel(k);
+      if ((isLite ? false : k.startsWith('set:')) || isSafeKvKey(k)) lsDel(k);
     }
   }
 
@@ -872,7 +1096,17 @@ export async function applyBackup(inspected, mode = 'merge') {
     }
     for (const n of Array.isArray(obj.notes) ? obj.notes : []) {
       if (n && typeof n.text === 'string') {
-        await saveNote({ text: n.text, title: n.title || '', folder: n.folder || '', tags: n.tags || [], pinned: Boolean(n.pinned) });
+        await saveDocument({
+          text: n.text,
+          title: n.title || '',
+          fileName: n.fileName || n.title || '',
+          docType: n.docType || 'note',
+          fileSize: n.fileSize || n.text.length,
+          pageCount: n.pageCount || 0,
+          folder: n.folder || '',
+          tags: n.tags || [],
+          pinned: Boolean(n.pinned)
+        });
       }
     }
     for (const s of Array.isArray(obj.sets) ? obj.sets : []) {

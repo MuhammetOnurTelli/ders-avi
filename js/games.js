@@ -9,7 +9,7 @@
 import { S, $, hash, mix, qid, el, validQuestion, resetView, setSafeInterval, setSafeTimeout, beginAbort, endAbort } from './state.js';
 import { saveXPAndStreak, currentStreak, saveWeakPack, saveBadge, logSession, delSet, saveBankMeta, saveActiveDeck, syncQuestionAcrossStores, kvGet, kvSet } from './db.js';
 import { dueList, validStats, track, remember, forget, weakSpot, STATES, loadSeenMap, getSeenCache, markSeen, recordConfusion, getTopDistractors, getAutoExpandOE } from './sr.js';
-import { getSample, aiErrorMsg, loadDeck, explainQuestionOptions, generateSimilarQuestion } from './ai.js';
+import { getSample, aiErrorMsg, loadDeck, explainQuestionOptions, generateSimilarQuestion, applyCourseFilter, rebuildCoursePool } from './ai.js';
 import { playSound } from './audio.js';
 import { renderRich, makeSpeakControls, speakText, stopSpeech, bindVoiceInput } from './rich.js';
 import { evaluateAchievements, recordBestiaryVictory, recordBestiaryBlitz, recordBestiarySudden, evaluateFeynmanOffline } from './v3.js';
@@ -64,7 +64,8 @@ export function reloadPart(n) {
 
 export function menu() {
   resetView();
-  if (!S.qs?.length) {
+  const hasAnyCourseQ = (S.allCourseQs?.length || 0) > 0 || (S.qs?.length || 0) > 0;
+  if (!hasAnyCourseQ) {
     $('game').hidden = true;
     $('start').hidden = false;
     S.nav.showLib();
@@ -73,10 +74,11 @@ export function menu() {
   $('game').textContent = '';
   const top = el('div', '', 'top');
   const info = document.createElement('div');
+  const scopeTitle = S.filterDocId
+    ? (S.lib.find((d) => d.id === S.filterDocId)?.title || 'Seçili doküman')
+    : 'Tüm Ders Dokümanları';
   info.textContent =
-    'Seviye ' + (1 + Math.floor(S.xp / 500)) + ', ' + (S.xp % 500) + ' / 500 XP · Seri: ' +
-    currentStreak() + ' gün · ' + S.qs.length + ' soru · ' + (S.pairs?.length || 0) + ' kavram' +
-    (S.parts > 1 ? ' · ' + S.parts + ' bölüm' : '');
+    `${S.folder || 'Genel'} · ${scopeTitle} · Seviye ${1 + Math.floor(S.xp / 500)} (${S.xp % 500}/500 XP) · Seri: ${currentStreak()} gün · ${S.qs.length} soru · ${S.pairs?.length || 0} kavram`;
   const bar = document.createElement('div');
   bar.className = 'hp';
   const fill = document.createElement('i');
@@ -84,8 +86,67 @@ export function menu() {
   bar.append(fill);
   top.append(info, bar);
 
-  if (S.bankMeta && S.bankMeta.missingCount > 0) {
-    el('button', `⚡ Kapsamlı Havuzu Bitir / Eksik Bölümleri Tara (${S.bankMeta.completedCount}/${S.bankMeta.totalChunks})`, 'due').onclick = () => S.nav.resumeBank();
+  // Unified Course Scope Filter Bar (narrow to specific document or topic anytime)
+  if ((S.lib?.length || 0) > 1 || (S.allCourseQs?.length || 0) > 0) {
+    const scope = el('div', '', 'scope-bar');
+    const docSel = document.createElement('select');
+    docSel.className = 'small-sel';
+    docSel.setAttribute('aria-label', 'Doküman kapsamı');
+    const optAll = document.createElement('option');
+    optAll.value = '';
+    optAll.textContent = `Tüm Ders Dokümanları (${S.allCourseQs?.length || S.qs.length})`;
+    optAll.selected = !S.filterDocId;
+    docSel.append(optAll);
+    (S.lib || []).forEach((d) => {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = `${d.title} (${d.qCount || 0})`;
+      o.selected = d.id === S.filterDocId;
+      docSel.append(o);
+    });
+    docSel.onchange = () => { applyCourseFilter({ docId: docSel.value, topic: '' }); menu(); };
+    scope.append(docSel);
+
+    const topics = [...new Set((S.allCourseQs || S.qs || []).filter((q) => !S.filterDocId || q.docId === S.filterDocId).map((q) => q.t || 'Genel'))];
+    if (topics.length > 1) {
+      const tSel = document.createElement('select');
+      tSel.className = 'small-sel';
+      tSel.setAttribute('aria-label', 'Konu kapsamı');
+      const ta = document.createElement('option');
+      ta.value = '';
+      ta.textContent = 'Tüm konular';
+      ta.selected = !S.filterTopic;
+      tSel.append(ta);
+      topics.forEach((t) => {
+        const o = document.createElement('option');
+        o.value = t;
+        o.textContent = t;
+        o.selected = t === S.filterTopic;
+        tSel.append(o);
+      });
+      tSel.onchange = () => { applyCourseFilter({ topic: tSel.value }); menu(); };
+      scope.append(tSel);
+    }
+  }
+
+  if (!S.qs?.length) {
+    el('p', 'Seçili doküman veya konu filtresinde soru bulunamadı.', 'hint');
+    el('button', 'Filtreyi temizle (Tüm Ders Dokümanları)', 'main').onclick = () => {
+      applyCourseFilter({ docId: '', topic: '' });
+      menu();
+    };
+    el('button', 'Stüdyoya dön', 'small').onclick = () => {
+      resetView();
+      $('game').hidden = true;
+      $('start').hidden = false;
+      S.nav.showLib();
+    };
+    return;
+  }
+
+  const pendingDocs = (S.lib || []).filter((d) => d.status !== 'indexed');
+  if (pendingDocs.length) {
+    el('button', `⚡ Yeni/Eksik Dokümanları Tara (${pendingDocs.length} doküman)`, 'due').onclick = () => S.nav.resumeBank();
   }
   const due = dueList();
   if (due.length) el('button', 'Bugünkü tekrar: ' + due.length + ' soru', 'due').onclick = () => round(due.map((x) => x.s));

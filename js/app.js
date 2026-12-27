@@ -1,8 +1,11 @@
 // Main entry point for Ders Avı v2 ES-module PWA
 
 import { S, $, el, say, registerNav, resetView } from './state.js';
-import { initDB, currentStreak } from './db.js';
-import { extractPdfText, getSample, aiErrorMsg, loadDeck, resumeIncompleteBank, splitNote, COVERAGE_PRESETS } from './ai.js';
+import { initDB, currentStreak, saveDocument } from './db.js';
+import {
+  extractPdfText, getSample, aiErrorMsg, loadDeck, resumeIncompleteBank,
+  splitNote, COVERAGE_PRESETS, rebuildCoursePool, indexDocument, indexCourseDocuments, setGenProgress
+} from './ai.js';
 import { menu, round, report, reloadPart, exam } from './games.js';
 import { showLib, showFolders, openFolder, initAIPanel, initBackupUI, initSettingsDrawer, openSettingsDrawer, closeSettingsDrawer } from './ui.js';
 import { dashboard, initSprintTimer, initDiagnostics, refreshDiagnostics } from './analytics.js';
@@ -37,7 +40,10 @@ registerNav({
   syncFocusHud,
   resumeBank: resumeIncompleteBank,
   bankManager,
-  courseMix: courseMixQuiz
+  courseMix: courseMixQuiz,
+  rebuildCoursePool,
+  indexDoc: indexDocument,
+  indexCourse: indexCourseDocuments
 });
 
 function counted() {
@@ -46,9 +52,12 @@ function counted() {
   const words = n ? txt.split(/\s+/).filter(Boolean).length : 0;
   const chunks = n > 9000 ? splitNote(txt).length : (n ? 1 : 0);
   $('count').textContent = n
-    ? `${n} karakter · ${words} kelime` + (n < 200 ? ' (en az 200 gerekli)' : chunks > 1 ? ` (~${chunks} bölüm, otomatik taranacak)` : '')
+    ? `${n} karakter · ${words} kelime` + (n < 200 ? ' (en az 200 gerekli)' : chunks > 1 ? ` (~${chunks} bölüm)` : '')
     : '';
-  try { localStorage.setItem('draft', $('text').value); } catch {}
+  // Guard localStorage draft writes against huge pasted texts
+  if ($('text').value.length <= 50000) {
+    try { localStorage.setItem('draft', $('text').value); } catch {}
+  }
 }
 
 function setCalm(on) {
@@ -248,19 +257,43 @@ function bindEvents() {
     $('qcap').onchange = () => { try { localStorage.setItem('qcap_val', $('qcap').value); } catch {} };
   }
 
+  if ($('save-note-btn')) {
+    $('save-note-btn').onclick = async () => {
+      const txt = $('text').value.trim();
+      if (txt.length < 40) { say('Kaydetmek için en az birkaç cümle yaz veya dosya yükle.'); return; }
+      try {
+        const { duplicate } = await saveDocument({
+          text: txt,
+          docType: 'note',
+          folder: S.folder,
+          chunks: splitNote(txt)
+        });
+        $('text').value = '';
+        try { localStorage.removeItem('draft'); } catch {}
+        counted();
+        await rebuildCoursePool(S.folder);
+        showLib();
+        refreshDiagnostics();
+        say(duplicate ? 'Bu not zaten ders kütüphanesinde kayıtlı.' : 'Not doğrudan ders kütüphanesine kaydedildi.');
+      } catch (e) {
+        say(e?.message || 'Not kaydedilemedi.');
+      }
+    };
+  }
+
   $('go').onclick = () => {
     S.part = 0;
-    S.full = $('text').value.trim();
     loadDeck(0);
   };
 
-  // File ingestion (PDF layout-aware + page range + optional canvas OCR + images + TXT/MD)
+  // File ingestion: save every uploaded PDF/TXT/MD/image directly into active course vault in IndexedDB
+  // No 20 MB upload cap & no 300k/450k PDF extraction truncation!
   async function handleFiles(fileList) {
-    say('Dosyalar okunuyor…');
+    say('Dosyalar ders kütüphanesine ekleniyor…');
     const bad = [];
-    const big = [];
-    const cut = [];
+    const addedIds = [];
     let n = 0;
+    let dups = 0;
     let ocrTotal = 0;
     let pdfPagesTotal = 0;
     let strippedTotal = 0;
@@ -272,30 +305,54 @@ function bindEvents() {
     for (const f of fileList) {
       try {
         let out = '';
-        if (f.size > 20e6) { big.push(f.name); continue; }
+        let docType = 'txt';
+        let pageCount = 0;
+        const lowerName = f.name.toLowerCase();
         if (f.type.startsWith('image/')) {
-          say('Fotoğraf okunuyor…');
+          docType = 'image';
+          say(`Fotoğraf okunuyor: ${f.name}…`);
           const vision = await getSample();
           if (!vision) throw { code: 'unavailable' };
           if (!(await vision.limits?.())?.images) throw { code: 'no_images' };
           out = (await vision('Bu fotoğraftaki ders notunu olduğu gibi yazıya dök. Okuyamadığın yeri [okunamadı] diye işaretle. Yalnızca metni ver.', { images: [f], timeoutMs: 90000 })).text;
-        } else if (f.name.toLowerCase().endsWith('.pdf')) {
-          const res = await extractPdfText(f, { pageRange, enableOcr, onStatus: say });
+        } else if (lowerName.endsWith('.pdf')) {
+          docType = 'pdf';
+          const res = await extractPdfText(f, {
+            pageRange,
+            enableOcr,
+            onStatus: (msg) => say(`${f.name} · ${msg}`),
+            onProgress: ({ done, total }) => setGenProgress(done, total, true)
+          });
           out = res.text;
           ocrTotal += res.ocrCount;
-          pdfPagesTotal += res.pageCount || 0;
+          pageCount = res.pageCount || 0;
+          pdfPagesTotal += pageCount;
           strippedTotal += res.strippedHeaders || 0;
-          if (res.cut) cut.push(f.name);
         } else {
+          docType = lowerName.endsWith('.md') ? 'md' : 'txt';
           out = await f.text();
         }
         if (!out.trim()) throw { code: 'empty' };
-        $('text').value += ($('text').value ? '\n\n' : '') + out;
+        say(`IndexedDB’ye kaydediliyor: ${f.name}…`);
+        const chunks = splitNote(out);
+        const { note, duplicate } = await saveDocument({
+          text: out,
+          title: f.name,
+          fileName: f.name,
+          docType,
+          fileSize: f.size || out.length,
+          pageCount,
+          folder: S.folder,
+          chunks
+        });
+        if (duplicate) dups++;
+        else if (note?.id) addedIds.push(note.id);
         n++;
-        counted();
       } catch (err) {
         bad.push(f.name);
-        if (err?.code === 'unavailable' || err?.code === 'auth' || err?.code === 'referrer') {
+        if (err?.code === 'quota_exceeded') {
+          noteErr = ' ' + err.message;
+        } else if (err?.code === 'unavailable' || err?.code === 'auth' || err?.code === 'referrer') {
           openSettingsDrawer('ai-box');
           noteErr = ' ' + aiErrorMsg(err, 'Fotoğraf okunamadı.');
         } else if (err?.code === 'safety' || err?.code === 'timeout' || err?.code === 'rate_limited') {
@@ -307,15 +364,29 @@ function bindEvents() {
         }
       }
     }
+
+    setGenProgress(0, 1, false);
+    await rebuildCoursePool(S.folder);
+    showLib();
+    refreshDiagnostics();
+
     say(
-      `${n} dosya eklendi.` +
-      (pdfPagesTotal ? ` (${pdfPagesTotal} PDF sayfası okundu` + (strippedTotal ? `, ${strippedTotal} tekrarlı üst/alt bilgi temizlendi` : '') + '.)' : '') +
+      `${n} doküman "${S.folder || 'Genel'}" kütüphanesine kaydedildi` +
+      (dups ? ` (${dups} zaten mevcuttu)` : '') + '.' +
+      (pdfPagesTotal ? ` (${pdfPagesTotal} PDF sayfası işlendi` + (strippedTotal ? `, ${strippedTotal} tekrarlı üst/alt bilgi temizlendi` : '') + '.)' : '') +
       (ocrTotal ? ` (${ocrTotal} taranmış sayfa OCR ile okundu.)` : '') +
-      (bad.length ? ' Okunamayan: ' + bad.join(', ') + ' (taranmış PDF ise OCR kutusunu işaretle ya da fotoğraf yükle)' : '') +
-      (cut.length ? ' Çok uzun olduğu için yalnızca başı alındı: ' + cut.join(', ') : '') +
-      (big.length ? ' 20 MB sınırını aştığı için açılmadı: ' + big.join(', ') : '') +
+      (bad.length ? ' Okunamayan: ' + bad.join(', ') + ' (taranmış PDF ise OCR kutusunu işaretle)' : '') +
       noteErr
     );
+    const pendingCount = (S.lib || []).filter((d) => d.status !== 'indexed').length;
+    if (pendingCount > 0 && $('msg')) {
+      const scanBtn = document.createElement('button');
+      scanBtn.className = 'main';
+      scanBtn.type = 'button';
+      scanBtn.textContent = `⚡ Yeni/Eksik Dokümanları Tara (${pendingCount})`;
+      scanBtn.onclick = () => indexCourseDocuments({ skipTextarea: true });
+      $('msg').append(' ', scanBtn);
+    }
     $('file').value = '';
     $('go').disabled = $('file').disabled = false;
   }
@@ -387,6 +458,7 @@ async function boot() {
   initBackupUI();
   initDiagnostics();
   await initDB();
+  await rebuildCoursePool(S.folder);
   showLib();
   showFolders();
   renderPlanner();

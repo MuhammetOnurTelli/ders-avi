@@ -1,11 +1,15 @@
 // Question Bank Manager & Cross-Note "Genel Ders Karması" Quiz (no AI required for edits/additions)
 
 import { S, $, el, qid, resetView, validQuestion, mix } from './state.js';
-import { listNotes, listAllSets, saveActiveDeck, syncQuestionAcrossStores } from './db.js';
+import { listNotes, listAllSets, getSet, putSet, docSetKey, manualSetKey, saveActiveDeck, syncQuestionAcrossStores } from './db.js';
+import { rebuildCoursePool } from './ai.js';
 import { renderRich } from './rich.js';
 import { playSound } from './audio.js';
 
 export async function collectCourseQuestions(folder = S.folder) {
+  if (Array.isArray(S.allCourseQs) && S.allCourseQs.length && folder === S.folder) {
+    return [...S.allCourseQs];
+  }
   const pool = new Map();
   const addQ = (q) => {
     if (validQuestion(q) && !pool.has(qid(q))) pool.set(qid(q), q);
@@ -64,10 +68,35 @@ export function bankManager(initialTab = 'questions') {
   let activeTab = initialTab === 'pairs' ? 'pairs' : 'questions';
   let query = '';
   let topicFilter = '__all__';
+  let docFilter = '__all__';
   let editingQIdx = -1;
   let editingPIdx = -1;
   let addingQ = false;
   let addingP = false;
+
+  const persistManualAdd = async (newQ = null, newPair = null) => {
+    const mKey = manualSetKey(S.folder);
+    const prev = (await getSet(mKey)) || { s: [], p: [] };
+    const s = Array.isArray(prev.s) ? [...prev.s] : [];
+    const p = Array.isArray(prev.p) ? [...prev.p] : [];
+    if (newQ) s.unshift(newQ);
+    if (newPair) p.unshift(newPair);
+    await putSet(mKey, { ...prev, s, p });
+    await rebuildCoursePool(S.folder);
+  };
+
+  const replaceOrDeleteQuestion = async (origQ, replacement = null) => {
+    const ownerKey = origQ?.docId ? docSetKey(origQ.docId) : manualSetKey(S.folder);
+    const prev = await getSet(ownerKey);
+    if (prev && Array.isArray(prev.s)) {
+      const targetId = qid(origQ);
+      const nextS = replacement
+        ? prev.s.map((item) => (qid(item) === targetId ? { ...replacement, docId: origQ.docId, docName: origQ.docName } : item))
+        : prev.s.filter((item) => qid(item) !== targetId);
+      await putSet(ownerKey, { ...prev, s: nextS });
+    }
+    await rebuildCoursePool(S.folder);
+  };
 
   const paint = () => {
     $('game').textContent = '';
@@ -123,6 +152,22 @@ export function bankManager(initialTab = 'questions') {
     tSel.onchange = () => { topicFilter = tSel.value; paintList(); };
     bar.append(tSel);
 
+    const docNames = [...new Set(qs.map((q) => q.docName || '').filter(Boolean))];
+    if (docNames.length) {
+      const dSel = document.createElement('select');
+      dSel.className = 'small-sel';
+      dSel.setAttribute('aria-label', 'Doküman filtresi');
+      [['__all__', 'Tüm dokümanlar'], ...docNames.map((d) => [d, d])].forEach(([v, l]) => {
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.textContent = l;
+        opt.selected = v === docFilter;
+        dSel.append(opt);
+      });
+      dSel.onchange = () => { docFilter = dSel.value; paintList(); };
+      bar.append(dSel);
+    }
+
     const addBtn = el('button', addingQ ? 'Formu kapat' : '+ Manuel Soru', 'main', bar);
     addBtn.type = 'button';
     addBtn.onclick = () => { addingQ = !addingQ; paint(); };
@@ -135,8 +180,7 @@ export function bankManager(initialTab = 'questions') {
 
     if (addingQ) {
       renderQuestionEditor(null, async (newQ) => {
-        S.qs.unshift(newQ);
-        await saveActiveDeck();
+        await persistManualAdd(newQ, null);
         playSound('hit');
         addingQ = false;
         paint();
@@ -154,8 +198,9 @@ export function bankManager(initialTab = 'questions') {
         .filter(({ q }) => {
           if (topicFilter === '__star__' && !q.starred) return false;
           if (topicFilter !== '__all__' && topicFilter !== '__star__' && (q.t || 'Genel') !== topicFilter) return false;
+          if (docFilter !== '__all__' && (q.docName || '') !== docFilter) return false;
           if (ql) {
-            const hay = (q.q + ' ' + (q.o || []).join(' ') + ' ' + (q.t || '')).toLocaleLowerCase('tr');
+            const hay = (q.q + ' ' + (q.o || []).join(' ') + ' ' + (q.t || '') + ' ' + (q.docName || '')).toLocaleLowerCase('tr');
             if (!hay.includes(ql)) return false;
           }
           return true;
@@ -169,8 +214,7 @@ export function bankManager(initialTab = 'questions') {
       filtered.forEach(({ q, idx }) => {
         if (editingQIdx === idx) {
           renderQuestionEditor(q, async (updated) => {
-            S.qs[idx] = { ...updated, starred: Boolean(q.starred) };
-            await saveActiveDeck();
+            await replaceOrDeleteQuestion(q, { ...updated, starred: Boolean(q.starred) });
             editingQIdx = -1;
             paint();
           }, () => { editingQIdx = -1; paintList(); }, listBox);
@@ -205,8 +249,7 @@ export function bankManager(initialTab = 'questions') {
         delBtn.type = 'button';
         delBtn.onclick = async () => {
           if (!delBtn.dataset.sure) { delBtn.dataset.sure = '1'; delBtn.textContent = 'Tekrar dokun'; return; }
-          S.qs.splice(idx, 1);
-          await saveActiveDeck();
+          await replaceOrDeleteQuestion(q, null);
           paint();
         };
       });
@@ -358,8 +401,7 @@ export function bankManager(initialTab = 'questions') {
       sv.type = 'button';
       sv.onclick = async () => {
         if (!termIn.value.trim() || !defIn.value.trim()) return;
-        S.pairs.unshift([termIn.value.trim(), defIn.value.trim()]);
-        await saveActiveDeck();
+        await persistManualAdd(null, [termIn.value.trim(), defIn.value.trim()]);
         playSound('hit');
         addingP = false;
         paint();

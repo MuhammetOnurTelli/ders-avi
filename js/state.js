@@ -64,6 +64,12 @@ export const S = {
   badges: {},
   qs: [],
   pairs: [],
+  allCourseQs: [],
+  allCoursePairs: [],
+  pairDocMap: {},
+  filterDocId: '',
+  filterTopic: '',
+  libStatusFilter: '',
   part: 0,
   parts: 1,
   cur: '',
@@ -128,7 +134,10 @@ export const S = {
     syncFocusHud: () => {},
     resumeBank: () => {},
     bankManager: () => {},
-    courseMix: () => {}
+    courseMix: () => {},
+    rebuildCoursePool: async () => {},
+    indexDoc: async () => {},
+    indexCourse: async () => {}
   }
 };
 

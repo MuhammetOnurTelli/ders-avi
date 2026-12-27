@@ -10,7 +10,7 @@
 import { S, $, el, day, hash, mix, qid, resetView, say, validQuestion, beginAbort, endAbort } from './state.js';
 import {
   currentStreak, saveExamPlan, saveAchievements, saveBestiary, saveXPAndStreak,
-  logSession, putSet, triggerDownload, defaultBestiary
+  logSession, putSet, saveDocument, docSetKey, triggerDownload, defaultBestiary
 } from './db.js';
 import { dueList, getTopicMastery, getSeenCache, markSeen, getTopConfusions, loadSeenMap } from './sr.js';
 import { renderRich, makeSpeakControls, bindVoiceInput } from './rich.js';
@@ -827,18 +827,26 @@ export function formatShareDeck(title, questions, pairs = [], notePreview = '') 
     if (Array.isArray(q.oe) && q.oe.some(Boolean)) {
       out.oe = q.o.map((_, i) => String(q.oe[i] ?? '').trim().slice(0, 220));
     }
-    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 32);
+    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 72);
+    if (typeof q.docName === 'string' && q.docName.trim()) out.docName = q.docName.trim().slice(0, 80);
     if (['kolay', 'orta', 'sinav'].includes(q.diff)) out.diff = q.diff;
     return out;
   });
   const cleanPairs = (Array.isArray(pairs) ? pairs : [])
     .filter((p) => Array.isArray(p) && p.length >= 2 && p[0] && p[1])
     .map((p) => [String(p[0]), String(p[1])]);
+  const docSummaries = (S.lib || []).map((d) => ({
+    title: d.title,
+    docType: d.docType || 'note',
+    pageCount: d.pageCount || 0,
+    qCount: d.qCount || 0
+  }));
   return JSON.stringify({
     dersAviDeck: 1,
     app: 'Ders Avı',
     title: String(title || 'Ders Destesi').slice(0, 80),
     exportedAt: new Date().toISOString(),
+    documents: docSummaries,
     questions: cleanQs,
     pairs: cleanPairs,
     notePreview: String(notePreview || '').slice(0, 500)
@@ -864,7 +872,8 @@ export function parseShareDeck(rawText) {
     if (Array.isArray(q.oe) && q.oe.some((x) => String(x || '').trim())) {
       out.oe = q.o.map((_, i) => String(q.oe[i] ?? '').trim().slice(0, 220));
     }
-    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 32);
+    if (typeof q.src === 'string' && q.src.trim()) out.src = q.src.trim().slice(0, 72);
+    if (typeof q.docName === 'string' && q.docName.trim()) out.docName = q.docName.trim().slice(0, 80);
     if (['kolay', 'orta', 'sinav'].includes(q.diff)) out.diff = q.diff;
     return out;
   });
@@ -900,19 +909,36 @@ export async function importShareDeckFile(file) {
       say(res.error);
       return;
     }
-    S.qs = res.questions;
-    S.pairs = res.pairs;
-    S.cur = res.notePreview || res.title;
-    S.key = hash('deck:' + res.title + ':' + res.questions.length);
-    S.part = 0;
-    S.parts = 1;
-    await putSet(S.key, { s: res.questions, p: res.pairs });
-    if (res.questions.length) {
+    const previewText = res.notePreview || `${res.title} (${res.questions.length} soru, ${res.pairs.length} kavram)`;
+    const { note } = await saveDocument({
+      text: previewText,
+      title: res.title,
+      docType: 'note',
+      folder: S.folder,
+      status: 'indexed',
+      qCount: res.questions.length,
+      pCount: res.pairs.length,
+      indexedChunks: 1,
+      totalChunks: 1
+    });
+    if (note?.id) {
+      const taggedQs = res.questions.map((q) => ({ ...q, docId: note.id, docName: q.docName || note.title }));
+      await putSet(docSetKey(note.id), {
+        s: taggedQs,
+        p: res.pairs,
+        completedChunks: [0],
+        totalChunks: 1,
+        docId: note.id,
+        folder: S.folder || ''
+      });
+    }
+    await S.nav.rebuildCoursePool?.(S.folder);
+    if (S.qs.length) {
       $('start').hidden = true;
       $('game').hidden = false;
       S.nav.menu();
     } else {
-      say(`"${res.title}" destesi yüklendi (${res.pairs.length} kavram).`);
+      say(`"${res.title}" destesi "${S.folder || 'Genel'}" dersine eklendi (${res.pairs.length} kavram).`);
       S.nav.showLib();
     }
   } catch {

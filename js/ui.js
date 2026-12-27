@@ -6,13 +6,17 @@
 
 import { S, $, say, el, resetView } from './state.js';
 import {
-  loadFolderState, updateNote, deleteNote, listNotes,
-  kvSet, currentStreak, saveCourseMeta,
+  loadFolderState, updateNote, renameDocument, moveDocumentToCourse, deleteNote, listNotes,
+  kvSet, currentStreak, saveCourseMeta, getStorageEstimate, formatBytes,
   exportBackupV2, inspectBackup, applyBackup,
   formatDeckJSON, formatDeckMarkdown, formatDeckCSV, triggerDownload
 } from './db.js';
 import { day } from './state.js';
-import { GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, resetAI, getGeminiKey, getGeminiModel, checkLocalProxy, isLocalHost, getSample, describeErr } from './ai.js';
+import {
+  GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, resetAI, getGeminiKey, getGeminiModel,
+  checkLocalProxy, isLocalHost, getSample, describeErr,
+  rebuildCoursePool, applyCourseFilter, indexDocument, indexCourseDocuments
+} from './ai.js';
 import { dueList, resetSeenCache } from './sr.js';
 import { round } from './games.js';
 import { dashboard, refreshDiagnostics } from './analytics.js';
@@ -105,21 +109,73 @@ export function renderStudioSide() {
   fill.style.width = (xpMod / 5) + '%';
   bar.append(fill);
 
+  const allQs = Array.isArray(S.allCourseQs) ? S.allCourseQs : (S.qs || []);
+  const allPairs = Array.isArray(S.allCoursePairs) ? S.allCoursePairs : (S.pairs || []);
   const kpis = el('div', '', 'deck-kpis', deck);
   [
-    [String(S.qs?.length || 0), 'Soru'],
-    [String(S.pairs?.length || 0), 'Kavram'],
-    [String(S.lib?.length || 0), 'Not']
+    [String(allQs.length), 'Soru'],
+    [String(allPairs.length), 'Kavram'],
+    [String(S.lib?.length || 0), 'Doküman']
   ].forEach(([v, l]) => {
     const k = el('div', '', 'deck-kpi', kpis);
     el('strong', v, '', k);
     el('span', l, '', k);
   });
 
-  if (S.bankMeta && S.bankMeta.missingCount > 0) {
-    const b = el('button', `⚡ Kapsamlı Havuzu Bitir (${S.bankMeta.completedCount}/${S.bankMeta.totalChunks} bölüm)`, 'due side-cta', deck);
+  // Compact Scope Filter (default: Tüm Ders Dokümanları)
+  if (S.lib?.length > 1 || allQs.length > 0) {
+    const scopeBox = el('div', '', 'scope-bar', deck);
+    const docSel = document.createElement('select');
+    docSel.className = 'small-sel';
+    docSel.setAttribute('aria-label', 'Çalışma kaynağı doküman');
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = `Tüm Ders Dokümanları (${allQs.length} soru)`;
+    allOpt.selected = !S.filterDocId;
+    docSel.append(allOpt);
+    (S.lib || []).forEach((d) => {
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = `${d.title} (${d.qCount || 0} soru)`;
+      opt.selected = d.id === S.filterDocId;
+      docSel.append(opt);
+    });
+    docSel.onchange = () => {
+      applyCourseFilter({ docId: docSel.value, topic: '' });
+      renderStudioSide();
+    };
+    scopeBox.append(docSel);
+
+    const topics = [...new Set(allQs.filter((q) => !S.filterDocId || q.docId === S.filterDocId).map((q) => q.t || 'Genel'))];
+    if (topics.length > 1) {
+      const tSel = document.createElement('select');
+      tSel.className = 'small-sel';
+      tSel.setAttribute('aria-label', 'Konu filtresi');
+      const ta = document.createElement('option');
+      ta.value = '';
+      ta.textContent = 'Tüm konular';
+      ta.selected = !S.filterTopic;
+      tSel.append(ta);
+      topics.forEach((t) => {
+        const o = document.createElement('option');
+        o.value = t;
+        o.textContent = t;
+        o.selected = t === S.filterTopic;
+        tSel.append(o);
+      });
+      tSel.onchange = () => {
+        applyCourseFilter({ topic: tSel.value });
+        renderStudioSide();
+      };
+      scopeBox.append(tSel);
+    }
+  }
+
+  const pendingDocs = (S.lib || []).filter((d) => d.status !== 'indexed');
+  if (pendingDocs.length) {
+    const b = el('button', `⚡ Yeni/Eksik Dokümanları Tara (${pendingDocs.length})`, 'due side-cta', deck);
     b.type = 'button';
-    b.onclick = () => S.nav.resumeBank();
+    b.onclick = () => indexCourseDocuments({ skipTextarea: true });
   }
   const due = dueList();
   if (due.length) {
@@ -132,8 +188,9 @@ export function renderStudioSide() {
     b.type = 'button';
     b.onclick = () => round(S.weakPack, 4, 1.5, 'Zayıf Halka', 'golem');
   }
-  if (S.qs?.length) {
-    const b = el('button', '🎮 Oyun Menüsünü Aç', 'main side-cta', deck);
+  if (S.qs?.length || allQs.length) {
+    const scopeLbl = S.filterDocId ? (S.lib.find((d) => d.id === S.filterDocId)?.title?.slice(0, 18) || 'Seçili') : 'Tüm Ders';
+    const b = el('button', `🎮 Oyun Menüsünü Aç (${scopeLbl} · ${S.qs?.length || 0} soru)`, 'main side-cta', deck);
     b.type = 'button';
     b.onclick = () => { $('start').hidden = true; $('game').hidden = false; S.nav.menu(); };
   }
@@ -178,6 +235,17 @@ export function renderStudioSide() {
   }
 }
 
+function renderQuotaBadge(parent) {
+  const pill = el('span', 'Depolama ölçülüyor…', 'pill quota-pill', parent);
+  getStorageEstimate().then((est) => {
+    if (!pill.isConnected) return;
+    if (!est || !est.quota) { pill.textContent = 'IndexedDB hazır'; return; }
+    const pct = est.quota > 0 ? (est.usage / est.quota) * 100 : 0;
+    pill.textContent = `Depolama: ${formatBytes(est.usage)} / ${formatBytes(est.quota)} (%${pct.toFixed(1)})`;
+    if (pct >= 80) pill.classList.add('warn');
+  }).catch(() => {});
+}
+
 export function showLib() {
   const box = $('lib');
   if (!box) return;
@@ -186,20 +254,20 @@ export function showLib() {
   renderStudioSide();
   renderPlanner();
 
-  const h = document.createElement('h2');
-  h.textContent = S.lib.length ? 'Kayıtlı notların (' + S.lib.length + ')' : 'Kayıtlı notlar';
-  box.append(h);
+  const head = el('div', '', 'mon-head', box);
+  el('h2', S.lib.length ? `Ders Kütüphanesi (${S.lib.length} doküman)` : 'Ders Kütüphanesi', '', head);
+  renderQuotaBadge(head);
 
   if (!S.lib.length) {
-    el('p', 'Henüz kayıtlı not yok. Yukarıdan PDF/TXT yükleyip soruları hazırladığında notların burada saklanır.', 'hint', box);
+    el('p', 'Bu derste henüz kayıtlı doküman yok. Yukarıdan PDF, TXT, MD, fotoğraf yükle veya not yapıştırıp kaydet — her doküman kalıcı olarak bu derste saklanır.', 'hint', box);
     return;
   }
 
   // Search bar
   const search = document.createElement('input');
   search.type = 'search';
-  search.placeholder = 'Notlarda ara…';
-  search.setAttribute('aria-label', 'Notlarda ara');
+  search.placeholder = 'Dokümanlarda ara (ad, içerik, etiket)…';
+  search.setAttribute('aria-label', 'Dokümanlarda ara');
   search.value = S.libQuery || '';
   search.style.width = '100%';
   search.oninput = () => {
@@ -208,108 +276,194 @@ export function showLib() {
   };
   box.append(search);
 
-  // Tag filter pills
+  // Status filter pills + Tag filter pills
+  const filterRow = document.createElement('div');
+  filterRow.className = 'tag-bar';
+  const mkStatus = (label, val) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill' + ((S.libStatusFilter || '') === val ? ' active' : '');
+    b.textContent = label;
+    b.onclick = () => { S.libStatusFilter = val; showLib(); };
+    filterRow.append(b);
+  };
+  mkStatus('Tümü', '');
+  mkStatus('✓ Hazır', 'indexed');
+  mkStatus('○ Bekliyor', 'pending');
+
   const allTags = [...new Set(S.lib.flatMap((n) => Array.isArray(n.tags) ? n.tags : []))];
-  if (allTags.length) {
-    const tagBar = document.createElement('div');
-    tagBar.className = 'tag-bar';
-    const mkPill = (label, val) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'pill' + (S.libTag === val ? ' active' : '');
-      b.textContent = label;
-      b.onclick = () => { S.libTag = val; showLib(); };
-      tagBar.append(b);
-    };
-    mkPill('Tümü', '');
-    allTags.forEach((t) => mkPill('#' + t, t));
-    box.append(tagBar);
-  }
+  allTags.forEach((t) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill' + (S.libTag === t ? ' active' : '');
+    b.textContent = '#' + t;
+    b.onclick = () => { S.libTag = S.libTag === t ? '' : t; showLib(); };
+    filterRow.append(b);
+  });
+  box.append(filterRow);
 
   const listWrap = document.createElement('div');
   box.append(listWrap);
   renderNoteList(listWrap);
 }
 
+const DOC_TYPE_LABEL = { pdf: 'PDF', txt: 'TXT', md: 'MD', image: 'OCR', note: 'NOT' };
+const previewOpenIds = new Set();
+const moveOpenIds = new Set();
+
 function renderNoteList(container) {
   container.textContent = '';
   const q = (S.libQuery || '').trim().toLocaleLowerCase('tr');
   const tag = S.libTag || '';
+  const stFilter = S.libStatusFilter || '';
   const filtered = S.lib.filter((n) => {
+    if (stFilter === 'indexed' && n.status !== 'indexed') return false;
+    if (stFilter === 'pending' && n.status === 'indexed') return false;
     if (tag && !(Array.isArray(n.tags) && n.tags.includes(tag))) return false;
     if (q) {
-      const hay = (n.title + ' ' + n.text + ' ' + (n.tags || []).join(' ')).toLocaleLowerCase('tr');
+      const hay = ((n.title || '') + ' ' + (n.fileName || '') + ' ' + (n.preview || n.text || '') + ' ' + (n.tags || []).join(' ')).toLocaleLowerCase('tr');
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 
   if (!filtered.length) {
-    const empty = document.createElement('p');
-    empty.className = 'hint';
-    empty.textContent = 'Filtreye uygun not bulunamadı.';
-    container.append(empty);
+    el('p', 'Filtreye uygun doküman bulunamadı.', 'hint', container);
     return;
   }
 
   filtered.forEach((n) => {
     const card = document.createElement('div');
     card.className = 'note-card' + (n.pinned ? ' pinned' : '');
-    const open = document.createElement('button');
-    open.className = 'note-title';
-    open.type = 'button';
-    open.textContent = (n.pinned ? '📌 ' : '') + (n.title || 'Not') + '…';
-    open.onclick = () => {
-      $('text').value = n.text;
-      $('text').dispatchEvent(new Event('input'));
-      say('Not yüklendi. Oyunları hazırlayabilirsin.');
-      $('go').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const titleRow = el('div', '', 'doc-title-row', card);
+    const tBtn = el('button', (n.pinned ? '📌 ' : '') + (n.title || 'Doküman'), 'note-title', titleRow);
+    tBtn.type = 'button';
+    tBtn.onclick = () => {
+      if (previewOpenIds.has(n.id)) previewOpenIds.delete(n.id);
+      else previewOpenIds.add(n.id);
+      renderNoteList(container);
     };
+
+    const stCls = n.status === 'indexed' ? 'doc-status-ok' : n.status === 'partial' ? 'doc-status-partial' : 'doc-status-pending';
+    const stTxt = n.status === 'indexed'
+      ? `✓ ${n.qCount || 0} soru · ${n.pCount || 0} kavram`
+      : n.status === 'partial'
+        ? `◐ Kısmi (${n.indexedChunks || 0}/${n.totalChunks || 1} blm · ${n.qCount || 0} soru)`
+        : '○ İndekslenmedi';
+    el('span', stTxt, 'pill ' + stCls, titleRow);
 
     const meta = document.createElement('div');
     meta.className = 'note-meta';
+    el('span', DOC_TYPE_LABEL[n.docType] || 'NOT', 'pill active', meta);
+    if (n.pageCount) el('span', `${n.pageCount} sayfa`, 'pill', meta);
     el('span', (n.words || 0) + ' kelime', 'pill', meta);
-    el('span', '~' + (n.readMin || 1) + ' dk okuma', 'pill', meta);
-    if (n.pinned) el('span', 'Sabitlendi', 'pill pin', meta);
+    if (n.fileSize) el('span', formatBytes(n.fileSize), 'pill', meta);
+    el('span', new Date(n.updatedAt || n.createdAt || Date.now()).toLocaleDateString('tr-TR'), 'pill', meta);
     (n.tags || []).forEach((t) => el('span', '#' + t, 'pill', meta));
+    card.append(meta);
+
+    if (previewOpenIds.has(n.id)) {
+      const prev = el('div', '', 'doc-preview', card);
+      el('p', (n.text || n.preview || '').slice(0, 1800) + ((n.text || '').length > 1800 ? '…' : ''), 'hint', prev);
+    }
 
     const btns = document.createElement('div');
     btns.className = 'row';
-    const pin = document.createElement('button');
-    pin.type = 'button';
-    pin.className = 'small';
-    pin.textContent = n.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle';
-    pin.onclick = async () => {
-      await updateNote(n.id, { pinned: !n.pinned });
-      S.lib = await listNotes(S.folder);
+
+    const scanBtn = el('button', n.status === 'indexed' ? '↻ Yeniden tara' : n.status === 'partial' ? '⚡ Devam et' : '⚡ Tara', n.status === 'indexed' ? 'small' : 'main', btns);
+    scanBtn.type = 'button';
+    scanBtn.onclick = async () => {
+      try {
+        await indexCourseDocuments({ docIds: [n.id], forceReindex: n.status === 'indexed', skipTextarea: true, stayInStudio: true });
+      } catch {}
+    };
+
+    const prevBtn = el('button', previewOpenIds.has(n.id) ? 'Önizlemeyi kapat' : 'Önizle', 'small', btns);
+    prevBtn.type = 'button';
+    prevBtn.onclick = () => {
+      if (previewOpenIds.has(n.id)) previewOpenIds.delete(n.id);
+      else previewOpenIds.add(n.id);
+      renderNoteList(container);
+    };
+
+    const renBtn = el('button', 'Adlandır', 'small', btns);
+    renBtn.type = 'button';
+    renBtn.onclick = async () => {
+      const val = prompt('Yeni doküman adı:', n.title || '');
+      if (val === null || !val.trim()) return;
+      await renameDocument(n.id, val.trim());
+      await rebuildCoursePool(S.folder);
       showLib();
     };
 
-    const tagBtn = document.createElement('button');
+    const pin = el('button', n.pinned ? 'Sabit kaldır' : 'Sabitle', 'small', btns);
+    pin.type = 'button';
+    pin.onclick = async () => {
+      await updateNote(n.id, { pinned: !n.pinned });
+      await rebuildCoursePool(S.folder);
+      showLib();
+    };
+
+    const tagBtn = el('button', 'Etiketle', 'small', btns);
     tagBtn.type = 'button';
-    tagBtn.className = 'small';
-    tagBtn.textContent = 'Etiketle';
     tagBtn.onclick = async () => {
       const val = prompt('Etiketler (virgülle ayır):', (n.tags || []).join(', '));
       if (val === null) return;
       await updateNote(n.id, { tags: val });
-      S.lib = await listNotes(S.folder);
+      await rebuildCoursePool(S.folder);
       showLib();
     };
 
-    const del = document.createElement('button');
+    const mvBtn = el('button', 'Taşı', 'small', btns);
+    mvBtn.type = 'button';
+    mvBtn.onclick = () => {
+      if (moveOpenIds.has(n.id)) moveOpenIds.delete(n.id);
+      else moveOpenIds.add(n.id);
+      renderNoteList(container);
+    };
+
+    const del = el('button', 'Sil', 'small', btns);
     del.type = 'button';
-    del.className = 'small';
-    del.textContent = 'Sil';
     del.onclick = async () => {
       if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Tekrar dokun'; return; }
+      previewOpenIds.delete(n.id);
+      moveOpenIds.delete(n.id);
       await deleteNote(n.id, S.folder);
-      S.lib = await listNotes(S.folder);
+      await rebuildCoursePool(S.folder);
       showLib();
+      refreshDiagnostics();
     };
 
-    btns.append(pin, tagBtn, del);
-    card.append(open, meta, btns);
+    card.append(btns);
+
+    if (moveOpenIds.has(n.id)) {
+      const mvRow = el('div', '', 'doc-move-row', card);
+      const sel = document.createElement('select');
+      sel.className = 'small-sel';
+      sel.setAttribute('aria-label', 'Hedef ders');
+      ['', ...(S.folders || [])].forEach((f) => {
+        if (f === S.folder) return;
+        const o = document.createElement('option');
+        o.value = f;
+        o.textContent = f || 'Genel';
+        sel.append(o);
+      });
+      if (!sel.children.length) {
+        el('span', 'Taşımak için önce yeni bir ders oluştur.', 'hint', mvRow);
+      } else {
+        const goMv = el('button', 'Bu derse taşı', 'main', mvRow);
+        goMv.type = 'button';
+        goMv.onclick = async () => {
+          await moveDocumentToCourse(n.id, sel.value);
+          moveOpenIds.delete(n.id);
+          await rebuildCoursePool(S.folder);
+          showLib();
+          say(`"${n.title}" → "${sel.value || 'Genel'}" dersine taşındı.`);
+        };
+        mvRow.prepend(sel);
+      }
+    }
+
     container.append(card);
   });
 }
@@ -321,6 +475,12 @@ export async function openFolder(name) {
   resetSeenCache();
   S.qs = [];
   S.pairs = [];
+  S.allCourseQs = [];
+  S.allCoursePairs = [];
+  S.pairDocMap = {};
+  S.filterDocId = '';
+  S.filterTopic = '';
+  S.libStatusFilter = '';
   S.part = 0;
   S.parts = 1;
   S.cur = '';
@@ -333,6 +493,7 @@ export async function openFolder(name) {
   S.libQuery = '';
   S.libTag = '';
   await loadFolderState(name);
+  await rebuildCoursePool(name);
   $('game').hidden = true;
   $('start').hidden = false;
   $('text').value = '';
@@ -540,10 +701,25 @@ export function initBackupUI() {
     catch { $('data').select(); tell('v2 yedek seçildi, kopyalayıp sakla.'); }
   };
   $('export-dl').onclick = async () => {
-    const obj = await exportBackupV2();
-    triggerDownload('ders-avi-yedek-v2.json', JSON.stringify(obj, null, 2), 'application/json');
-    tell('v2 yedek JSON dosyası indirildi.');
+    const obj = await exportBackupV2({ lite: false });
+    const json = JSON.stringify(obj, null, 2);
+    triggerDownload('ders-avi-yedek-v2-tam.json', json, 'application/json');
+    const mb = json.length / (1024 * 1024);
+    tell(mb > 5 ? `v2 tam yedek indirildi (${mb.toFixed(1)} MB — büyük kütüphanelerde Hafif yedek veya .dersavi.json önerilir).` : 'v2 tam yedek JSON dosyası indirildi (API anahtarı dahil edilmedi).');
   };
+  if ($('export-lite-dl')) {
+    $('export-lite-dl').onclick = async () => {
+      const obj = await exportBackupV2({ lite: true });
+      triggerDownload('ders-avi-yedek-v2-hafif.json', JSON.stringify(obj, null, 2), 'application/json');
+      tell('v2 hafif yedek (ilerleme, SR, ayarlar — API anahtarı yok) indirildi.');
+    };
+  }
+  if ($('export-course-dl')) {
+    $('export-course-dl').onclick = () => {
+      exportShareDeckFile();
+      tell('Aktif ders destesi (.dersavi.json) indirildi.');
+    };
+  }
   $('import').onclick = async () => {
     const b = $('import');
     updatePreview();

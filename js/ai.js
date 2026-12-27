@@ -3,7 +3,11 @@
 // structured JSON schema enforcement + repair/salvage, and strict tidy() validation.
 
 import { S, $, say, hash, qid, validQuestion, beginAbort, endAbort, abortInFlight } from './state.js';
-import { getSet, putSet, putChunks, getChunks, saveNote, kvSet, listNotes, saveBankMeta, saveActiveDeck, syncQuestionAcrossStores } from './db.js';
+import {
+  getSet, putSet, delSet, putChunks, getChunks, saveDocument, getNoteById, updateNote,
+  kvSet, listNotes, saveBankMeta, saveActiveDeck, syncQuestionAcrossStores,
+  docSetKey, loadCourseVaultData
+} from './db.js';
 
 export const GKEY_STORAGE = 'gemini_api_key';
 export const GMODEL_STORAGE = 'gemini_model';
@@ -20,7 +24,7 @@ const Q_TYPES = new Set(['mcq', 'tf', 'cloze', 'order', 'compare']);
 export const COVERAGE_PRESETS = {
   quick: { label: 'Hızlı', maxChunks: 2, defaultCap: 15, perChunk: 8 },
   comprehensive: { label: 'Kapsamlı', maxChunks: 8, defaultCap: 40, perChunk: 8 },
-  full: { label: 'Tam Tarama (Tüm PDF)', maxChunks: 24, defaultCap: 80, perChunk: 8 }
+  full: { label: 'Tam Tarama (Tüm PDF)', maxChunks: 48, defaultCap: 80, perChunk: 8 }
 };
 const TR_DEDUPE_STOP = new Set([
   've', 'ile', 'bir', 'bu', 'şu', 'için', 'gibi', 'olan', 'olarak', 'hangisi',
@@ -544,6 +548,17 @@ export function sanitizeOptionExplanations(rawOe, optLen) {
   return aligned.some(Boolean) ? aligned : undefined;
 }
 
+export function formatDocSourceTag(docName, rawSrc = '') {
+  const shortName = String(docName || '').trim().slice(0, 38);
+  const src = String(rawSrc || '').trim();
+  if (!shortName) return src.slice(0, 72);
+  if (!src) return shortName;
+  if (src.toLocaleLowerCase('tr').startsWith(shortName.toLocaleLowerCase('tr'))) return src.slice(0, 72);
+  const sep = src.indexOf(' · ');
+  const tail = sep >= 0 ? src.slice(sep + 3).trim() : src;
+  return `${shortName} · ${tail}`.slice(0, 72);
+}
+
 export function extractChunkPageTag(chunkText) {
   const matches = [...String(chunkText || '').matchAll(/\[Sayfa\s+(\d+)\]/g)].map((m) => Number(m[1])).filter((n) => n > 0);
   if (!matches.length) return '';
@@ -570,7 +585,7 @@ export function tidy(data, { maxTopics = 4, maxPairs = 12 } = {}) {
           ? x.items.map((it) => String(it ?? '').trim()).filter(Boolean).slice(0, 5)
           : null;
       const oe = sanitizeOptionExplanations(x.oe, Array.isArray(o) ? o.length : 0);
-      const src = typeof x.src === 'string' && x.src.trim() ? x.src.trim().slice(0, 32) : '';
+      const src = typeof x.src === 'string' && x.src.trim() ? x.src.trim().slice(0, 72) : '';
       const diff = ['kolay', 'orta', 'sinav'].includes(x.diff) ? x.diff : '';
       const out = {
         q,
@@ -745,60 +760,67 @@ export function stripRepeatedHeadersFooters(pages) {
   return { pages: cleaned, strippedCount };
 }
 
-export async function extractPdfText(file, { pageRange = '', enableOcr = false, onStatus = () => {} } = {}) {
+export async function extractPdfText(file, { pageRange = '', enableOcr = false, signal = null, onStatus = () => {}, onProgress = () => {} } = {}) {
   if (typeof pdfjsLib === 'undefined') throw { code: 'pdf_missing' };
   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   const pageEntries = [];
   let totalChars = 0;
-  let cut = false;
   let ocrCount = 0;
   try {
     const pages = parsePageRange(pageRange, pdf.numPages);
     if (!pages.length) throw { code: 'empty_range' };
     let vision = null;
-    for (let idx = 0; idx < pages.length && totalChars < 450000; idx++) {
+    for (let idx = 0; idx < pages.length; idx++) {
+      if (signal?.aborted) throw { code: 'aborted' };
       const pNum = pages[idx];
-      onStatus(`PDF okunuyor: sayfa ${pNum} (${idx + 1}/${pages.length})`);
+      onStatus(`Sayfa ${idx + 1}/${pages.length} okunuyor — IndexedDB'ye hazırlanıyor`);
+      onProgress({ pageNum: pNum, done: idx + 1, total: pages.length, chars: totalChars });
       await new Promise((r) => setTimeout(r, 0));
       const page = await pdf.getPage(pNum);
-      const tc = await page.getTextContent();
-      let pageText = mergePdfItemsToParagraphs(tc.items);
+      let pageText = '';
+      try {
+        const tc = await page.getTextContent();
+        pageText = mergePdfItemsToParagraphs(tc.items);
 
-      // Optional canvas-rendered OCR fallback for scanned pages (capped at 8 pages per upload)
-      if (pageText.length < 30 && enableOcr && ocrCount < 8 && typeof document !== 'undefined') {
-        if (!vision) {
-          const s = await getSample();
-          if (s && (await s.limits?.())?.images) vision = s;
-        }
-        if (vision) {
-          onStatus(`Taranmış sayfa OCR: ${pNum} (${idx + 1}/${pages.length})`);
-          const rawVp = page.getViewport({ scale: 1 });
-          const { scale, width, height } = computeCanvasViewport(rawVp.width, rawVp.height, 1800, 2400, 1.5);
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const cctx = canvas.getContext('2d');
-          await page.render({ canvasContext: cctx, viewport: page.getViewport({ scale }) }).promise;
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-          const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-          try {
-            const ocrRes = await vision(
-              'Bu ders notu sayfasındaki metni olduğu gibi yazıya dök. Okuyamadığın yeri [okunamadı] yaz. Yalnızca metni ver.',
-              { images: [{ inlineBase64: b64, type: 'image/jpeg' }], timeoutMs: 90000 }
-            );
-            if (ocrRes?.text?.trim()) {
-              pageText = ocrRes.text.trim();
-              ocrCount++;
+        // Optional canvas-rendered OCR fallback for scanned pages (capped at 12 pages per upload)
+        if (pageText.length < 30 && enableOcr && ocrCount < 12 && typeof document !== 'undefined') {
+          if (!vision) {
+            const s = await getSample();
+            if (s && (await s.limits?.())?.images) vision = s;
+          }
+          if (vision) {
+            onStatus(`Taranmış sayfa OCR: ${pNum} (${idx + 1}/${pages.length})`);
+            const rawVp = page.getViewport({ scale: 1 });
+            const { scale, width, height } = computeCanvasViewport(rawVp.width, rawVp.height, 1800, 2400, 1.5);
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const cctx = canvas.getContext('2d');
+            await page.render({ canvasContext: cctx, viewport: page.getViewport({ scale }) }).promise;
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+            try {
+              const ocrRes = await vision(
+                'Bu ders notu sayfasındaki metni olduğu gibi yazıya dök. Okuyamadığın yeri [okunamadı] yaz. Yalnızca metni ver.',
+                { images: [{ inlineBase64: b64, type: 'image/jpeg' }], timeoutMs: 90000, signal }
+              );
+              if (ocrRes?.text?.trim()) {
+                pageText = ocrRes.text.trim();
+                ocrCount++;
+              }
+            } catch (e) {
+              if (e?.code === 'aborted') throw e;
             }
-          } catch {}
+          }
         }
+      } finally {
+        try { page.cleanup?.(); } catch {}
       }
 
       if (pageText) {
         pageEntries.push({ pageNum: pNum, text: pageText });
         totalChars += pageText.length;
       }
-      if (totalChars >= 450000 && idx < pages.length - 1) cut = true;
     }
   } finally {
     await pdf.destroy();
@@ -808,7 +830,7 @@ export async function extractPdfText(file, { pageRange = '', enableOcr = false, 
     .filter((p) => p.text)
     .map((p) => `[Sayfa ${p.pageNum}]\n${p.text}`)
     .join('\n\n');
-  return { text, cut, ocrCount, pageCount: cleanedPages.length, strippedHeaders: strippedCount };
+  return { text, cut: false, ocrCount, pageCount: cleanedPages.length, strippedHeaders: strippedCount };
 }
 
 // === Multi-Pass Comprehensive Question Bank Generator ===
@@ -820,7 +842,7 @@ export function getCoverageConfig() {
   return { coverage, qcap };
 }
 
-function setGenProgress(done, total, visible = true) {
+export function setGenProgress(done, total, visible = true) {
   const bar = $('gen-prog');
   if (!bar) return;
   bar.hidden = !visible;
@@ -847,33 +869,185 @@ function buildChunkPrompt(chunkText, level, countPerChunk, chunkIdx, totalChunks
   );
 }
 
-export async function loadDeck(target = S.part, opts = {}) {
-  const resumeMeta = opts.resumeMeta || null;
-  const all = resumeMeta ? (S.full || '') : (S.full || $('text')?.value?.trim() || '');
-  if (all.length < 200) { say('En az birkaç paragraf not ekle.'); return; }
-  S.full = all;
+// === Unified Course Vault Pool & Incremental Document Indexing ===
+export function applyCourseFilter({ docId = S.filterDocId, topic = S.filterTopic } = {}) {
+  const validDocIds = new Set((S.lib || []).map((d) => d.id));
+  S.filterDocId = docId && validDocIds.has(docId) ? docId : '';
+  S.filterTopic = topic ? String(topic) : '';
 
-  const level = opts.level || resumeMeta?.level || $('level')?.value || 'orta';
+  const baseQs = Array.isArray(S.allCourseQs) ? S.allCourseQs : [];
+  const filteredQs = baseQs.filter((q) => {
+    if (S.filterDocId && q.docId !== S.filterDocId) return false;
+    if (S.filterTopic && (q.t || 'Genel') !== S.filterTopic) return false;
+    return true;
+  });
+  S.qs = filteredQs;
+
+  const basePairs = Array.isArray(S.allCoursePairs) ? S.allCoursePairs : [];
+  if (S.filterDocId) {
+    S.pairs = basePairs.filter((p) => {
+      const owner = S.pairDocMap?.[String(p?.[0] || '').toLocaleLowerCase('tr')];
+      return owner?.docId === S.filterDocId;
+    });
+  } else {
+    S.pairs = [...basePairs];
+  }
+
+  // Summarize course-wide indexing progress for Studio / Menu resume CTA
+  let totalChunks = 0;
+  let completedCount = 0;
+  let missingCount = 0;
+  for (const d of S.lib || []) {
+    if (d.status === 'partial' || (d.totalChunks > 0 && d.indexedChunks < d.totalChunks)) {
+      totalChunks += d.totalChunks || 1;
+      completedCount += d.indexedChunks || 0;
+      missingCount += Math.max(0, (d.totalChunks || 1) - (d.indexedChunks || 0));
+    } else if (d.status !== 'indexed') {
+      const est = d.chunkCount || 1;
+      totalChunks += est;
+      missingCount += est;
+    }
+  }
+  S.bankMeta = missingCount > 0
+    ? { id: 'course:' + (S.folder || 'genel'), noteHash: '', totalChunks, completedCount, missingCount, qCount: S.allCourseQs.length, pCount: S.allCoursePairs.length, coverage: getCoverageConfig().coverage, level: $('level')?.value || 'orta', qcap: getCoverageConfig().qcap }
+    : null;
+  return { qs: S.qs, pairs: S.pairs };
+}
+
+export async function rebuildCoursePool(folder = S.folder) {
+  const { docs, docSets, manualSet, legacyByHash } = await loadCourseVaultData(folder);
+  const allQs = [];
+  const allPairLists = [];
+  const pairDocMap = {};
+  const ctxParts = [];
+  let pendingDocs = 0;
+
+  const recordPairOwner = (pairs, docId, docName) => {
+    for (const pair of Array.isArray(pairs) ? pairs : []) {
+      if (!Array.isArray(pair) || !pair[0]) continue;
+      const k = String(pair[0]).trim().toLocaleLowerCase('tr');
+      if (k && !pairDocMap[k]) pairDocMap[k] = { docId, docName };
+    }
+  };
+
+  const enrichedDocs = [];
+  for (const doc of docs) {
+    let dSet = docSets.get(doc.id) || null;
+    // Seamlessly adopt legacy v15/v16 bank sets matching doc content hash (no re-billing!)
+    if (!dSet && doc.hash && legacyByHash.has(doc.hash)) {
+      const leg = legacyByHash.get(doc.hash);
+      dSet = { ...leg, folder: folder || '', adoptedFromLegacy: true };
+      await putSet(docSetKey(doc.id), dSet);
+    }
+    const qArr = Array.isArray(dSet?.s) ? dSet.s : [];
+    const pArr = Array.isArray(dSet?.p) ? dSet.p : [];
+    const totalChunks = Number(dSet?.totalChunks) || Number(doc.totalChunks) || Number(doc.chunkCount) || 0;
+    const completedChunks = Array.isArray(dSet?.completedChunks) ? dSet.completedChunks.length : (qArr.length && totalChunks ? totalChunks : 0);
+    let status = 'stored';
+    if (qArr.length > 0 && (totalChunks === 0 || completedChunks >= totalChunks)) status = 'indexed';
+    else if (completedChunks > 0 || qArr.length > 0) status = 'partial';
+    else pendingDocs++;
+
+    const taggedQs = qArr.filter(validQuestion).map((q) => ({
+      ...q,
+      docId: doc.id,
+      docName: doc.title,
+      src: formatDocSourceTag(doc.title, q.src),
+      b: q.b || doc.hash
+    }));
+    allQs.push(...taggedQs);
+    if (pArr.length) {
+      allPairLists.push(pArr);
+      recordPairOwner(pArr, doc.id, doc.title);
+    }
+    if (doc.text) {
+      const sliceLen = Math.max(1200, Math.floor(22000 / Math.max(1, docs.length)));
+      ctxParts.push(`[${doc.title}]\n${doc.text.slice(0, sliceLen)}`);
+    }
+    enrichedDocs.push({
+      ...doc,
+      status,
+      qCount: taggedQs.length,
+      pCount: pArr.length,
+      indexedChunks: completedChunks,
+      totalChunks: totalChunks || (doc.chunkCount || 1)
+    });
+  }
+
+  // Merge manual / course-level questions & pairs
+  if (manualSet) {
+    if (Array.isArray(manualSet.s)) {
+      allQs.push(...manualSet.s.filter(validQuestion));
+    }
+    if (Array.isArray(manualSet.p) && manualSet.p.length) {
+      allPairLists.push(manualSet.p);
+      recordPairOwner(manualSet.p, '', 'Manuel');
+    }
+  }
+
+  S.lib = enrichedDocs;
+  S.allCourseQs = dedupeQuestions(allQs);
+  S.allCoursePairs = mergeConceptPairs(allPairLists, 120);
+  S.pairDocMap = pairDocMap;
+  S.key = 'course:' + (folder || 'genel');
+  S.cur = ctxParts.join('\n\n').slice(0, 24000);
+  S.parts = Math.max(1, enrichedDocs.length);
+  S.part = 0;
+
+  applyCourseFilter();
+  return {
+    totalDocs: enrichedDocs.length,
+    totalQs: S.allCourseQs.length,
+    totalPairs: S.allCoursePairs.length,
+    pendingDocs
+  };
+}
+
+export async function indexDocument(docId, opts = {}) {
+  const doc = await getNoteById(docId);
+  if (!doc || !doc.text || doc.text.trim().length < 200) {
+    throw { code: 'empty', message: 'Dokümanda soru üretmek için yeterli metin yok (en az 200 karakter).' };
+  }
+
+  const level = opts.level || $('level')?.value || 'orta';
   const cfg = getCoverageConfig();
-  const coverage = opts.coverage || resumeMeta?.coverage || cfg.coverage;
-  const qcap = opts.qcap || resumeMeta?.qcap || cfg.qcap;
-  const allChunks = splitNote(all);
+  const coverage = opts.coverage || cfg.coverage;
+  const qcap = opts.qcap || cfg.qcap;
+  const sKey = docSetKey(doc.id);
+
+  let allChunks = await getChunks(doc.id);
+  if (!Array.isArray(allChunks) || !allChunks.length) {
+    allChunks = splitNote(doc.text);
+    await putChunks(doc.id, allChunks);
+  }
   const { selected, indices, capped } = selectChunksForCoverage(allChunks, coverage);
-  const noteHash = resumeMeta?.noteHash || hash(all);
-  const bankId = resumeMeta?.id || `set:bank:${noteHash}:${level}:${coverage}:${qcap}`;
   const totalChunks = selected.length;
+  if (!totalChunks) throw { code: 'empty', message: 'Doküman bölümlere ayrılamadı.' };
   const perChunk = Math.max(4, Math.min(10, Math.ceil(qcap / Math.max(1, totalChunks)) + 1));
 
-  const ac = beginAbort();
-  if ($('go')) $('go').disabled = true;
-  if ($('folders')) $('folders').inert = true;
-  if ($('lib')) $('lib').inert = true;
-  if ($('text')) $('text').disabled = true;
-  if ($('file')) $('file').disabled = true;
+  if (opts.forceReindex) {
+    await delSet(sKey);
+  }
+  const saved = await getSet(sKey);
+  const chunkResults = (!opts.forceReindex && saved && typeof saved.chunkResults === 'object' && saved.chunkResults) ? { ...saved.chunkResults } : {};
+  const completedSet = new Set(!opts.forceReindex && Array.isArray(saved?.completedChunks) ? saved.completedChunks : Object.keys(chunkResults).map(Number));
+  const missing = indices.filter((origIdx) => !completedSet.has(origIdx));
 
-  const showProgress = (text, done) => {
-    say(text);
-    setGenProgress(done, totalChunks, true);
+  // Already completely indexed -> 0 API calls!
+  if (!missing.length && Array.isArray(saved?.s) && saved.s.length) {
+    await updateNote(doc.id, { status: 'indexed', qCount: saved.s.length, pCount: (saved.p || []).length, indexedChunks: totalChunks, totalChunks });
+    return { docId: doc.id, qCount: saved.s.length, pCount: (saved.p || []).length, missingCount: 0, apiCalls: 0, capped };
+  }
+
+  const sample = opts.sample || S.ai || (await getSample());
+  if (!sample) throw { code: 'unavailable' };
+  S.ai = sample;
+
+  const ac = opts.signal ? null : beginAbort();
+  const signal = opts.signal || ac?.signal;
+  const onProgress = opts.onProgress || ((msg, done, tot) => {
+    say(msg);
+    setGenProgress(done, tot, true);
     if ($('msg')) $('msg').classList.add('wait');
     if (ac && $('msg')) {
       const cancelBtn = document.createElement('button');
@@ -883,110 +1057,78 @@ export async function loadDeck(target = S.part, opts = {}) {
       cancelBtn.onclick = () => { try { ac.abort(); } catch {} };
       $('msg').append(' ', cancelBtn);
     }
+  });
+
+  const assembleDoc = () => {
+    const rawQs = [];
+    const rawPs = [];
+    for (const idx of indices) {
+      const r = chunkResults[idx];
+      if (!r) continue;
+      if (Array.isArray(r.s)) rawQs.push(...r.s);
+      if (Array.isArray(r.p)) rawPs.push(r.p);
+    }
+    const deduped = dedupeQuestions(rawQs);
+    const balanced = balanceAndCapQuestions(deduped, qcap, totalChunks > 1 ? 12 : 6).map((q) => ({
+      ...q,
+      docId: doc.id,
+      docName: doc.title,
+      src: formatDocSourceTag(doc.title, q.src),
+      b: doc.hash
+    }));
+    const mergedPairs = mergeConceptPairs(rawPs, totalChunks > 1 ? 40 : 12);
+    return { s: balanced, p: mergedPairs, rawCount: deduped.length };
   };
 
+  const persistDocState = async () => {
+    const assembled = assembleDoc();
+    const compArr = [...completedSet].sort((a, b) => a - b);
+    const missingCount = indices.filter((idx) => !completedSet.has(idx)).length;
+    const completedNow = totalChunks - missingCount;
+    await putSet(sKey, {
+      s: assembled.s,
+      p: assembled.p,
+      completedChunks: compArr,
+      chunkResults,
+      totalChunks,
+      coverage,
+      level,
+      qcap,
+      noteHash: doc.hash,
+      docId: doc.id,
+      folder: doc.folder || ''
+    });
+    await updateNote(doc.id, {
+      status: missingCount === 0 ? 'indexed' : 'partial',
+      qCount: assembled.s.length,
+      pCount: assembled.p.length,
+      indexedChunks: completedNow,
+      totalChunks,
+      chunkCount: allChunks.length
+    });
+    return { ...assembled, missingCount, completedNow };
+  };
+
+  let concurrency = totalChunks > 1 ? 2 : 1;
+  let hadRateLimit = false;
+  let firstErr = null;
+  let cursor = 0;
+  let apiCalls = 0;
+
   try {
-    // Restore any existing bank record for instant offline reuse or partial resume
-    const saved = await getSet(bankId);
-    const chunkResults = (saved && typeof saved.chunkResults === 'object' && saved.chunkResults) ? { ...saved.chunkResults } : {};
-    const completedSet = new Set(Array.isArray(saved?.completedChunks) ? saved.completedChunks : Object.keys(chunkResults).map(Number));
-
-    // Legacy single-set reuse when entire PDF fits in 1 chunk and matches exact cache
-    if (!totalChunks) throw { code: 'empty', message: 'Not bölünemedi.' };
-
-    const missing = indices.filter((origIdx) => !completedSet.has(origIdx));
-
-    // If all selected chunks are already completed and cached -> instant offline reuse (0 API calls!)
-    if (!missing.length && Array.isArray(saved?.s) && saved.s.length) {
-      S.parts = totalChunks;
-      S.part = 0;
-      S.qs = saved.s.map((x) => ({ ...x, b: noteHash }));
-      S.pairs = Array.isArray(saved.p) ? saved.p : [];
-      S.cur = all;
-      S.key = bankId;
-      S.shown = { full: S.full, part: 0, parts: totalChunks };
-      await saveBankMeta({ id: bankId, noteHash, totalChunks, completedCount: totalChunks, missingCount: 0, qCount: S.qs.length, pCount: S.pairs.length, coverage, level, qcap });
-      setGenProgress(totalChunks, totalChunks, false);
-      $('start').hidden = true;
-      $('game').hidden = false;
-      say('');
-      S.nav.menu();
-      return;
-    }
-
-    const sample = opts.sample || (await getSample());
-    if (sample) S.ai = sample;
-    if (!sample) throw { code: 'unavailable' };
-
-    const { note: savedNote } = await saveNote({ text: all, folder: S.folder });
-    await putChunks(noteHash, allChunks);
-    await kvSet('last_note_id:' + S.folder, savedNote?.id || '');
-    S.lib = await listNotes(S.folder);
-    S.nav.showLib();
-
-    const assembleBank = () => {
-      const allQs = [];
-      const allPs = [];
-      for (const idx of indices) {
-        const res = chunkResults[idx];
-        if (!res) continue;
-        if (Array.isArray(res.s)) allQs.push(...res.s);
-        if (Array.isArray(res.p)) allPs.push(res.p);
-      }
-      const deduped = dedupeQuestions(allQs);
-      const balanced = balanceAndCapQuestions(deduped, qcap, totalChunks > 1 ? 12 : 6);
-      const mergedPairs = mergeConceptPairs(allPs, totalChunks > 1 ? 40 : 12);
-      return { s: balanced, p: mergedPairs, rawCount: deduped.length };
-    };
-
-    const persistBankState = async () => {
-      const assembled = assembleBank();
-      const compArr = [...completedSet].sort((a, b) => a - b);
-      const missingCount = indices.filter((idx) => !completedSet.has(idx)).length;
-      const bankRecord = {
-        s: assembled.s,
-        p: assembled.p,
-        completedChunks: compArr,
-        chunkResults,
-        totalChunks,
-        coverage,
-        level,
-        qcap,
-        noteHash
-      };
-      await putSet(bankId, bankRecord);
-      await saveBankMeta({
-        id: bankId,
-        noteHash,
-        totalChunks,
-        completedCount: totalChunks - missingCount,
-        missingCount,
-        qCount: assembled.s.length,
-        pCount: assembled.p.length,
-        coverage,
-        level,
-        qcap
-      });
-      return { ...assembled, missingCount };
-    };
-
-    let concurrency = totalChunks > 1 ? 2 : 1;
-    let hadRateLimit = false;
-    let firstErr = null;
-    let cursor = 0;
-
-    const initialQ = assembleBank().rawCount;
-    showProgress(`Bölüm ${totalChunks - missing.length}/${totalChunks} taranıyor — ${initialQ} soru üretildi`, totalChunks - missing.length);
+    const initialQ = assembleDoc().rawCount;
+    onProgress(`${doc.title} · Bölüm ${totalChunks - missing.length}/${totalChunks} taranıyor — ${initialQ} soru`, totalChunks - missing.length, totalChunks);
 
     const runChunk = async (origIdx) => {
       const pos = indices.indexOf(origIdx);
       const chunkText = selected[pos];
       const prompt = buildChunkPrompt(chunkText, level, perChunk, pos, totalChunks);
       let data = null;
+      apiCalls++;
       try {
         data = await sample.json(prompt, {
           cache: false,
-          signal: ac?.signal,
+          signal,
           timeoutMs: 75000,
           schema: DECK_RESPONSE_SCHEMA,
           repair: true,
@@ -999,11 +1141,8 @@ export async function loadDeck(target = S.part, opts = {}) {
         }
         if (e?.text) {
           const salvaged = salvage(e.text);
-          if (tidy(salvaged, { maxTopics: 6, maxPairs: 12 }).s.length) {
-            data = salvaged;
-          } else {
-            throw e;
-          }
+          if (tidy(salvaged, { maxTopics: 6, maxPairs: 12 }).s.length) data = salvaged;
+          else throw e;
         } else {
           throw e;
         }
@@ -1013,103 +1152,167 @@ export async function loadDeck(target = S.part, opts = {}) {
       const fallbackPageTag = extractChunkPageTag(chunkText);
       tidied.s = tidied.s.map((item) => ({
         ...item,
+        docId: doc.id,
+        docName: doc.title,
         diff: item.diff || level,
-        ...(item.src || fallbackPageTag ? { src: item.src || fallbackPageTag } : {})
+        src: formatDocSourceTag(doc.title, item.src || fallbackPageTag),
+        b: doc.hash
       }));
       chunkResults[origIdx] = tidied;
       completedSet.add(origIdx);
-      const snap = await persistBankState();
-      const doneNow = totalChunks - snap.missingCount;
-      showProgress(`Bölüm ${doneNow}/${totalChunks} taranıyor — ${snap.rawCount} soru üretildi`, doneNow);
+      const snap = await persistDocState();
+      onProgress(`${doc.title} · Bölüm ${snap.completedNow}/${totalChunks} taranıyor — ${snap.rawCount} soru üretildi`, snap.completedNow, totalChunks);
     };
 
-    // Bounded worker pool (dynamically drops to concurrency=1 if 429 occurs)
     const worker = async (workerId) => {
       while (cursor < missing.length && !firstErr) {
         if (workerId > 0 && concurrency < 2) return;
-        if (ac?.signal?.aborted) { firstErr = { code: 'aborted' }; return; }
+        if (signal?.aborted) { firstErr = { code: 'aborted' }; return; }
         const origIdx = missing[cursor++];
         try {
           await runChunk(origIdx);
           if (cursor < missing.length && totalChunks > 1) {
-            await sleepAbortable(hadRateLimit ? 900 : 250, ac?.signal);
+            await sleepAbortable(hadRateLimit ? 900 : 250, signal);
           }
         } catch (e) {
-          if (e?.code === 'aborted' || e?.code === 'auth' || e?.code === 'referrer' || e?.code === 'unavailable' || e?.code === 'rate_limited') {
-            firstErr = e;
-            return;
-          }
-          if (!firstErr) firstErr = e;
+          firstErr = e;
           return;
         }
       }
     };
 
-    const workers = Array.from({ length: concurrency }, (_, i) => worker(i));
-    await Promise.all(workers);
-
-    const finalSnap = await persistBankState();
-    if (!finalSnap.s.length) {
-      throw firstErr || { code: 'empty', message: 'Geçerli soru üretilemedi.' };
+    await Promise.all(Array.from({ length: concurrency }, (_, i) => worker(i)));
+    const finalSnap = await persistDocState();
+    if (!finalSnap.s.length && firstErr) throw firstErr;
+    return {
+      docId: doc.id,
+      qCount: finalSnap.s.length,
+      pCount: finalSnap.p.length,
+      missingCount: finalSnap.missingCount,
+      apiCalls,
+      capped,
+      error: firstErr
+    };
+  } finally {
+    if (ac) {
+      endAbort(ac);
+      if ($('msg')) $('msg').classList.remove('wait');
+      setGenProgress(0, 1, false);
     }
+  }
+}
 
-    S.parts = totalChunks;
-    S.part = 0;
-    S.qs = finalSnap.s.map((x) => ({ ...x, b: noteHash }));
-    S.pairs = finalSnap.p;
-    S.cur = all;
-    S.key = bankId;
-    S.shown = { full: S.full, part: 0, parts: totalChunks };
-    setGenProgress(totalChunks - finalSnap.missingCount, totalChunks, false);
+export async function indexCourseDocuments(opts = {}) {
+  const pasted = String($('text')?.value || '').trim();
+  if (!opts.skipTextarea && pasted.length >= 200) {
+    await saveDocument({
+      text: pasted,
+      docType: 'note',
+      folder: S.folder,
+      chunks: splitNote(pasted)
+    });
+    if ($('text')) $('text').value = '';
+    try { localStorage.removeItem('draft'); } catch {}
+    await rebuildCoursePool(S.folder);
+  }
 
-    if (finalSnap.missingCount === 0) {
-      $('start').hidden = true;
-      $('game').hidden = false;
-      say(capped ? `Havuz hazır (${finalSnap.s.length} soru; büyük PDF dengeli örneklendi).` : '');
-      S.nav.menu();
-    } else {
-      // Partial / interrupted run: preserve progress & offer instant start OR resume!
-      const errNote = firstErr ? ' ' + aiErrorMsg(firstErr, 'Tarama durduruldu.') : '';
-      say(`Kısmi havuz kaydedildi (${totalChunks - finalSnap.missingCount}/${totalChunks} bölüm · ${finalSnap.s.length} soru).${errNote}`);
-      if ($('msg')) {
-        const useBtn = document.createElement('button');
-        useBtn.className = 'main';
-        useBtn.type = 'button';
-        useBtn.textContent = `Mevcut havuzla başla (${finalSnap.s.length} soru)`;
-        useBtn.onclick = () => { $('start').hidden = true; $('game').hidden = false; S.nav.menu(); };
-        const resBtn = document.createElement('button');
-        resBtn.className = 'small';
-        resBtn.type = 'button';
-        resBtn.textContent = `Kapsamlı Havuzu Bitir (${totalChunks - finalSnap.missingCount}/${totalChunks})`;
-        resBtn.onclick = () => resumeIncompleteBank();
-        $('msg').append(' ', useBtn, ' ', resBtn);
+  await rebuildCoursePool(S.folder);
+  const targets = Array.isArray(opts.docIds) && opts.docIds.length
+    ? S.lib.filter((d) => opts.docIds.includes(d.id))
+    : S.lib.filter((d) => d.status !== 'indexed' || opts.forceReindex);
+
+  if (!targets.length) {
+    if (S.allCourseQs.length) {
+      applyCourseFilter();
+      if (!opts.stayInStudio) {
+        $('start').hidden = true;
+        $('game').hidden = false;
+        say('');
+        S.nav.menu();
       }
+      return { indexedDocs: 0, totalQs: S.allCourseQs.length, apiCalls: 0 };
+    }
+    say('Bu derste henüz taranacak doküman yok. Dosya yükle veya not yapıştır.');
+    return { indexedDocs: 0, totalQs: 0, apiCalls: 0 };
+  }
+
+  const sample = opts.sample || S.ai || (await getSample());
+  if (!sample) {
+    if ($('ai-box')) $('ai-box').open = true;
+    S.nav.openSettings?.('ai-box');
+    say(aiErrorMsg({ code: 'unavailable' }, 'Yapay zekâ bağlı değil.'));
+    throw { code: 'unavailable' };
+  }
+  S.ai = sample;
+
+  const ac = beginAbort();
+  if ($('go')) $('go').disabled = true;
+  if ($('folders')) $('folders').inert = true;
+  if ($('lib')) $('lib').inert = true;
+  if ($('text')) $('text').disabled = true;
+  if ($('file')) $('file').disabled = true;
+
+  let totalApiCalls = 0;
+  let lastErr = null;
+  let anyMissing = false;
+
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      if (ac?.signal?.aborted) { lastErr = { code: 'aborted' }; break; }
+      const doc = targets[i];
+      const res = await indexDocument(doc.id, {
+        ...opts,
+        sample,
+        signal: ac?.signal,
+        onProgress: (msg, done, tot) => {
+          say(`[${i + 1}/${targets.length}] ${msg}`);
+          setGenProgress(done, tot, true);
+          if ($('msg')) $('msg').classList.add('wait');
+          if (ac && $('msg')) {
+            const cBtn = document.createElement('button');
+            cBtn.className = 'small';
+            cBtn.type = 'button';
+            cBtn.textContent = 'İptal et';
+            cBtn.onclick = () => { try { ac.abort(); } catch {} };
+            $('msg').append(' ', cBtn);
+          }
+        }
+      });
+      totalApiCalls += res.apiCalls || 0;
+      if (res.missingCount > 0) anyMissing = true;
+      if (res.error) { lastErr = res.error; break; }
+      await rebuildCoursePool(S.folder);
       S.nav.showLib();
     }
+
+    await rebuildCoursePool(S.folder);
+    setGenProgress(0, 1, false);
+    if (!anyMissing && !lastErr && S.allCourseQs.length) {
+      if (!opts.stayInStudio) {
+        $('start').hidden = true;
+        $('game').hidden = false;
+        say('');
+        S.nav.menu();
+      } else {
+        say(`Ders havuzu güncellendi: ${S.allCourseQs.length} soru · ${S.allCoursePairs.length} kavram.`);
+        S.nav.showLib();
+      }
+    } else if (S.allCourseQs.length) {
+      const errNote = lastErr ? ' ' + aiErrorMsg(lastErr, 'Tarama durduruldu.') : '';
+      say(`Kısmi ders havuzu hazır (${S.allCourseQs.length} soru).${errNote}`);
+      S.nav.showLib();
+    } else if (lastErr) {
+      throw lastErr;
+    }
+    return { indexedDocs: targets.length, totalQs: S.allCourseQs.length, apiCalls: totalApiCalls, missing: anyMissing };
   } catch (e) {
     setGenProgress(0, 1, false);
-    if (S.shown) ({ full: S.full, part: S.part, parts: S.parts } = S.shown);
     if (e?.code === 'auth' || e?.code === 'referrer' || e?.code === 'unavailable') {
       if ($('ai-box')) $('ai-box').open = true;
       S.nav.openSettings?.('ai-box');
     }
-    say(e?.code === 'aborted' ? 'Hazırlama iptal edildi.' : aiErrorMsg(e, 'Soru üretilemedi. Bağlantını ve yapay zekâ ayarını kontrol edip tekrar dene.'));
-    if (e?.code !== 'unavailable' && e?.code !== 'auth' && e?.code !== 'referrer' && $('msg')) {
-      const retry = document.createElement('button');
-      retry.className = 'small';
-      retry.type = 'button';
-      retry.textContent = 'Tekrar dene';
-      retry.onclick = () => loadDeck(0, opts);
-      $('msg').append(' ', retry);
-    }
-    if (S.qs?.length && $('msg')) {
-      const b = document.createElement('button');
-      b.className = 'small';
-      b.type = 'button';
-      b.textContent = 'Önceki sorulara dön';
-      b.onclick = () => { say(''); $('start').hidden = true; $('game').hidden = false; S.nav.menu(); };
-      $('msg').append(' ', b);
-    }
+    say(e?.code === 'aborted' ? 'Tarama iptal edildi.' : aiErrorMsg(e, 'Soru üretilemedi.'));
+    throw e;
   } finally {
     endAbort(ac);
     if ($('msg')) $('msg').classList.remove('wait');
@@ -1121,18 +1324,20 @@ export async function loadDeck(target = S.part, opts = {}) {
   }
 }
 
-export async function resumeIncompleteBank() {
-  const meta = S.bankMeta;
-  if (!meta) return loadDeck(0);
-  if (!S.full || S.full.length < 200) {
-    const chunks = await getChunks(meta.noteHash);
-    if (Array.isArray(chunks) && chunks.length) {
-      S.full = chunks.join('\n\n');
-    } else if (S.lib?.[0]?.text) {
-      S.full = S.lib[0].text;
-    }
+export async function loadDeck(target = S.part, opts = {}) {
+  try {
+    return await indexCourseDocuments(opts);
+  } catch {
+    return null;
   }
-  return loadDeck(0, { resumeMeta: meta });
+}
+
+export async function resumeIncompleteBank() {
+  try {
+    return await indexCourseDocuments({ skipTextarea: true });
+  } catch {
+    return null;
+  }
 }
 
 // === On-Demand Per-Option Explanations & Similar Question Helpers ===

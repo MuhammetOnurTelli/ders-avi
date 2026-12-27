@@ -616,6 +616,69 @@ button.heat-cell:hover:enabled { filter: brightness(1.1); }
   .focus-hud #hud-oe-toggle { font-size: 0.74rem; padding: 4px 7px; }
 }
 
+/* === Course Document Vault, Quota & Scope Filters === */
+.quota-pill {
+  font-family: var(--mono, monospace);
+  font-size: 0.72rem;
+}
+.quota-pill.warn {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+  align-items: center;
+}
+.scope-bar select {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+}
+.doc-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.doc-status-ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.doc-status-partial {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.doc-status-pending {
+  border-color: var(--border);
+  color: var(--muted);
+}
+.doc-preview {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  max-height: 220px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+.doc-move-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  align-items: center;
+}
+
 /* === Reduced Motion & Okuma Modu Mode Overrides === */
 @media (prefers-reduced-motion: reduce) {
   .mon svg, #game:not([hidden]) { animation: none !important; }
@@ -638,6 +701,7 @@ button.heat-cell:hover:enabled { filter: brightness(1.1); }
 :root[data-calm] .oe-item,
 :root[data-calm] .review-card,
 :root[data-calm] .distractor-list,
+:root[data-calm] .doc-preview,
 :root[data-calm] .fever-banner,
 :root[data-calm] button.fork { border-width: 2px; border-color: var(--ink); }
 :root[data-calm] #game:not([hidden]) { animation: none !important; }
