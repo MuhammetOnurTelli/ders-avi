@@ -236,9 +236,20 @@ function bindEvents() {
   try { $('text').value = localStorage.getItem('draft') || ''; } catch {}
   counted();
 
+  const syncIntakeSummary = () => {
+    const sum = $('intake-summary');
+    if (!sum) return;
+    const lvMap = { kolay: 'Kolay', orta: 'Orta', sinav: 'Sınav' };
+    const cvMap = { quick: 'Hızlı', comprehensive: 'Kapsamlı', full: 'Tam Tarama' };
+    const lv = lvMap[$('level')?.value || 'orta'] || 'Orta';
+    const cv = cvMap[$('coverage')?.value || 'comprehensive'] || 'Kapsamlı';
+    const cp = $('qcap')?.value || '40';
+    sum.textContent = `· ${lv} · ${cv} · ${cp}`;
+  };
+
   try { $('level').value = localStorage.getItem('level') || 'orta'; } catch {}
   if (!$('level').value) $('level').value = 'orta';
-  $('level').onchange = () => { try { localStorage.setItem('level', $('level').value); } catch {} };
+  $('level').onchange = () => { try { localStorage.setItem('level', $('level').value); } catch {} syncIntakeSummary(); };
 
   if ($('coverage')) {
     try {
@@ -252,6 +263,7 @@ function bindEvents() {
         $('qcap').value = String(COVERAGE_PRESETS[cov].defaultCap);
         try { localStorage.setItem('qcap_val', $('qcap').value); } catch {}
       }
+      syncIntakeSummary();
     };
   }
   if ($('qcap')) {
@@ -259,8 +271,9 @@ function bindEvents() {
       const savedCap = localStorage.getItem('qcap_val');
       if (savedCap) $('qcap').value = savedCap;
     } catch {}
-    $('qcap').onchange = () => { try { localStorage.setItem('qcap_val', $('qcap').value); } catch {} };
+    $('qcap').onchange = () => { try { localStorage.setItem('qcap_val', $('qcap').value); } catch {} syncIntakeSummary(); };
   }
+  syncIntakeSummary();
 
   if ($('save-note-btn')) {
     $('save-note-btn').onclick = async () => {

@@ -112,13 +112,13 @@ export function renderStudioSide() {
 
   const allQs = Array.isArray(S.allCourseQs) ? S.allCourseQs : (S.qs || []);
   const allPairs = Array.isArray(S.allCoursePairs) ? S.allCoursePairs : (S.pairs || []);
-  const kpis = el('div', '', 'deck-kpis', deck);
+  const kpis = el('div', '', 'kpi-strip', deck);
   [
     [String(allQs.length), 'Soru'],
     [String(allPairs.length), 'Kavram'],
     [String(S.lib?.length || 0), 'Doküman']
   ].forEach(([v, l]) => {
-    const k = el('div', '', 'deck-kpi', kpis);
+    const k = el('div', '', 'kpi-item', kpis);
     el('strong', v, '', k);
     el('span', l, '', k);
   });
@@ -131,13 +131,13 @@ export function renderStudioSide() {
     docSel.setAttribute('aria-label', 'Çalışma kaynağı doküman');
     const allOpt = document.createElement('option');
     allOpt.value = '';
-    allOpt.textContent = `Tüm Ders Dokümanları (${allQs.length} soru)`;
+    allOpt.textContent = `Tüm Ders Dokümanları (${allQs.length})`;
     allOpt.selected = !S.filterDocId;
     docSel.append(allOpt);
     (S.lib || []).forEach((d) => {
       const opt = document.createElement('option');
       opt.value = d.id;
-      opt.textContent = `${d.title} (${d.qCount || 0} soru)`;
+      opt.textContent = `${d.title} (${d.qCount || 0})`;
       opt.selected = d.id === S.filterDocId;
       docSel.append(opt);
     });
@@ -172,48 +172,67 @@ export function renderStudioSide() {
     }
   }
 
+  // Strictly ONE primary CTA per view; secondary queues become calm ghost links
   const pendingDocs = (S.lib || []).filter((d) => d.status !== 'indexed');
-  if (pendingDocs.length) {
-    const b = el('button', `⚡ Yeni/Eksik Dokümanları Tara (${pendingDocs.length})`, 'due side-cta', deck);
+  const due = dueList();
+  const hasPlayable = Boolean(S.qs?.length || allQs.length);
+  if (hasPlayable) {
+    const scopeLbl = S.filterDocId ? (S.lib.find((d) => d.id === S.filterDocId)?.title?.slice(0, 18) || 'Seçili') : 'Tüm Ders';
+    const b = el('button', `Çalışmaya Başla (${scopeLbl} · ${S.qs?.length || 0} soru)`, 'main side-cta', deck);
+    b.type = 'button';
+    b.onclick = () => { $('start').hidden = true; $('game').hidden = false; S.nav.menu(); };
+  } else if (pendingDocs.length) {
+    const b = el('button', `Dokümanları Tara (${pendingDocs.length})`, 'main side-cta', deck);
     b.type = 'button';
     b.onclick = () => indexCourseDocuments({ skipTextarea: true });
   }
-  const due = dueList();
-  if (due.length) {
-    const b = el('button', 'Bugünkü tekrar (' + due.length + ' soru)', 'due side-cta', deck);
-    b.type = 'button';
-    b.onclick = () => round(due.map((x) => x.s), 4, 1, 'Tekrar', 'golem');
-  }
-  if (S.weakPack?.length) {
-    const b = el('button', 'Zayıf Halka Paketi (' + S.weakPack.length + ')', 'weak-btn side-cta', deck);
-    b.type = 'button';
-    b.onclick = () => round(S.weakPack, 4, 1.5, 'Zayıf Halka', 'golem');
-  }
-  if (S.qs?.length || allQs.length) {
-    const scopeLbl = S.filterDocId ? (S.lib.find((d) => d.id === S.filterDocId)?.title?.slice(0, 18) || 'Seçili') : 'Tüm Ders';
-    const b = el('button', `🎮 Oyun Menüsünü Aç (${scopeLbl} · ${S.qs?.length || 0} soru)`, 'main side-cta', deck);
-    b.type = 'button';
-    b.onclick = () => { $('start').hidden = true; $('game').hidden = false; S.nav.menu(); };
+
+  if (due.length || S.weakPack?.length || (hasPlayable && pendingDocs.length)) {
+    const qRow = el('div', '', 'side-action-row', deck);
+    if (due.length) {
+      const b = el('button', `Tekrar (${due.length})`, 'small', qRow);
+      b.type = 'button';
+      b.onclick = () => round(due.map((x) => x.s), 4, 1, 'Tekrar', 'golem');
+    }
+    if (S.weakPack?.length) {
+      const b = el('button', `Zayıf Halka (${S.weakPack.length})`, 'small', qRow);
+      b.type = 'button';
+      b.onclick = () => round(S.weakPack, 4, 1.5, 'Zayıf Halka', 'golem');
+    }
+    if (hasPlayable && pendingDocs.length) {
+      const b = el('button', `Eksikleri tara (${pendingDocs.length})`, 'small', qRow);
+      b.type = 'button';
+      b.onclick = () => indexCourseDocuments({ skipTextarea: true });
+    }
   }
 
-  el('h3', 'Hızlı başlat', '', deck);
+  el('h3', 'Çalışma araçları', '', deck);
   const grid = el('div', '', 'mode-grid', deck);
-  const addMode = (label, go) => {
-    const b = el('button', label, '', grid);
+  const addMode = (label, go, target = grid) => {
+    const b = el('button', label, '', target);
     b.type = 'button';
     b.onclick = go;
   };
   addMode('📊 Ustalık Paneli', () => { $('start').hidden = true; $('game').hidden = false; dashboard(); });
   addMode('📚 Soru Bankası', () => S.nav.bankManager());
-  addMode('🔀 Ders Karması', () => S.nav.courseMix());
-  addMode('🏆 Başarımlar', () => S.nav.achievements());
-  addMode('⚡ Son 24 Saat', () => S.nav.cram24h());
   addMode('🗣️ Feynman', () => S.nav.feynman());
   addMode('🎯 Kör Nokta', () => S.nav.blindSpot());
-  addMode('📥 Deste Yükle', () => $('deck-import')?.click());
+
+  const moreTools = document.createElement('details');
+  moreTools.className = 'subtle-opts';
+  const moreSum = document.createElement('summary');
+  moreSum.textContent = 'Diğer araçlar ve dışa aktar';
+  moreTools.append(moreSum);
+  const moreBody = document.createElement('div');
+  moreBody.className = 'subtle-opts-body';
+  const extraGrid = el('div', '', 'mode-grid', moreBody);
+  addMode('🏆 Başarımlar', () => S.nav.achievements(), extraGrid);
+  addMode('⚡ Son 24 Saat', () => S.nav.cram24h(), extraGrid);
+  addMode('🔀 Ders Karması', () => S.nav.courseMix(), extraGrid);
+  addMode('📥 Deste Yükle', () => $('deck-import')?.click(), extraGrid);
 
   if (S.qs?.length || S.mistakes?.length) {
-    const expRow = el('div', '', 'row', deck);
+    const expRow = el('div', '', 'row', moreBody);
     const mkExp = (label, fn) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -234,6 +253,8 @@ export function renderStudioSide() {
       mkExp('Yanlışlar CSV', () => triggerDownload(`ders-avi-${safeName}-yanlislar.csv`, formatDeckCSV(S.mistakes), 'text/csv;charset=utf-8'));
     }
   }
+  moreTools.append(moreBody);
+  deck.append(moreTools);
 }
 
 function renderQuotaBadge(parent) {
@@ -464,40 +485,38 @@ function renderNoteList(container) {
 
     const stCls = n.status === 'indexed' ? 'doc-status-ok' : n.status === 'partial' ? 'doc-status-partial' : 'doc-status-pending';
     const stTxt = n.status === 'indexed'
-      ? `✓ ${n.qCount || 0} soru · ${n.pCount || 0} kavram`
+      ? `✓ ${n.qCount || 0} soru`
       : n.status === 'partial'
-        ? `◐ Kısmi (${n.indexedChunks || 0}/${n.totalChunks || 1} blm · ${n.qCount || 0} soru)`
-        : '○ İndekslenmedi';
+        ? `◐ ${n.indexedChunks || 0}/${n.totalChunks || 1} bölüm`
+        : '○ Bekliyor';
     el('span', stTxt, 'pill ' + stCls, titleRow);
 
-    const meta = document.createElement('div');
-    meta.className = 'note-meta';
-    el('span', DOC_TYPE_LABEL[n.docType] || 'NOT', 'pill active', meta);
-    if (n.pageCount) el('span', `${n.pageCount} sayfa`, 'pill', meta);
-    el('span', (n.words || 0) + ' kelime', 'pill', meta);
-    if (n.fileSize) el('span', formatBytes(n.fileSize), 'pill', meta);
+    const parts = [DOC_TYPE_LABEL[n.docType] || 'NOT'];
+    if (n.pageCount) parts.push(`${n.pageCount} sayfa`);
+    parts.push(`${(n.words || 0).toLocaleString('tr-TR')} kelime`);
+    if (n.fileSize) parts.push(formatBytes(n.fileSize));
     if (n.sourceCourseName && n.sourceCourseName !== (S.folder || 'Genel')) {
-      el('span', `↗ Kaynak: ${n.sourceCourseName}`, 'pill src-pill', meta);
+      parts.push(`Kaynak: ${n.sourceCourseName}`);
     }
-    el('span', new Date(n.updatedAt || n.createdAt || Date.now()).toLocaleDateString('tr-TR'), 'pill', meta);
-    (n.tags || []).forEach((t) => el('span', '#' + t, 'pill', meta));
-    card.append(meta);
+    parts.push(new Date(n.updatedAt || n.createdAt || Date.now()).toLocaleDateString('tr-TR'));
+    if (Array.isArray(n.tags) && n.tags.length) parts.push(n.tags.map((t) => '#' + t).join(' '));
+    el('div', parts.join(' · '), 'doc-meta-line', card);
 
     if (previewOpenIds.has(n.id)) {
       const prev = el('div', '', 'doc-preview', card);
       el('p', (n.text || n.preview || '').slice(0, 1800) + ((n.text || '').length > 1800 ? '…' : ''), 'hint', prev);
     }
 
-    const btns = document.createElement('div');
-    btns.className = 'row';
-
-    const scanBtn = el('button', n.status === 'indexed' ? '↻ Yeniden tara' : n.status === 'partial' ? '⚡ Devam et' : '⚡ Tara', n.status === 'indexed' ? 'small' : 'main', btns);
-    scanBtn.type = 'button';
-    scanBtn.onclick = async () => {
-      try {
-        await indexCourseDocuments({ docIds: [n.id], forceReindex: n.status === 'indexed', skipTextarea: true, stayInStudio: true });
-      } catch {}
-    };
+    const btns = el('div', '', 'row doc-primary-row', card);
+    if (n.status !== 'indexed') {
+      const scanBtn = el('button', n.status === 'partial' ? '⚡ Devam et' : '⚡ Tara', 'small', btns);
+      scanBtn.type = 'button';
+      scanBtn.onclick = async () => {
+        try {
+          await indexCourseDocuments({ docIds: [n.id], forceReindex: false, skipTextarea: true, stayInStudio: true });
+        } catch {}
+      };
+    }
 
     const prevBtn = el('button', previewOpenIds.has(n.id) ? 'Önizlemeyi kapat' : 'Önizle', 'small', btns);
     prevBtn.type = 'button';
@@ -507,7 +526,22 @@ function renderNoteList(container) {
       renderNoteList(container);
     };
 
-    const renBtn = el('button', 'Adlandır', 'small', btns);
+    const more = document.createElement('details');
+    more.className = 'doc-more';
+    const moreSum = document.createElement('summary');
+    moreSum.textContent = '⋯ İşlemler';
+    more.append(moreSum);
+    const moreRow = el('div', '', 'row', more);
+
+    const rescanBtn = el('button', '↻ Yeniden tara', 'small', moreRow);
+    rescanBtn.type = 'button';
+    rescanBtn.onclick = async () => {
+      try {
+        await indexCourseDocuments({ docIds: [n.id], forceReindex: true, skipTextarea: true, stayInStudio: true });
+      } catch {}
+    };
+
+    const renBtn = el('button', 'Adlandır', 'small', moreRow);
     renBtn.type = 'button';
     renBtn.onclick = async () => {
       const val = prompt('Yeni doküman adı:', n.title || '');
@@ -517,7 +551,7 @@ function renderNoteList(container) {
       showLib();
     };
 
-    const pin = el('button', n.pinned ? 'Sabit kaldır' : 'Sabitle', 'small', btns);
+    const pin = el('button', n.pinned ? 'Sabit kaldır' : 'Sabitle', 'small', moreRow);
     pin.type = 'button';
     pin.onclick = async () => {
       await updateNote(n.id, { pinned: !n.pinned });
@@ -525,7 +559,7 @@ function renderNoteList(container) {
       showLib();
     };
 
-    const tagBtn = el('button', 'Etiketle', 'small', btns);
+    const tagBtn = el('button', 'Etiketle', 'small', moreRow);
     tagBtn.type = 'button';
     tagBtn.onclick = async () => {
       const val = prompt('Etiketler (virgülle ayır):', (n.tags || []).join(', '));
@@ -535,7 +569,7 @@ function renderNoteList(container) {
       showLib();
     };
 
-    const mvBtn = el('button', 'Taşı', 'small', btns);
+    const mvBtn = el('button', 'Taşı', 'small', moreRow);
     mvBtn.type = 'button';
     mvBtn.onclick = () => {
       if (moveOpenIds.has(n.id)) moveOpenIds.delete(n.id);
@@ -543,7 +577,7 @@ function renderNoteList(container) {
       renderNoteList(container);
     };
 
-    const del = el('button', 'Sil', 'small', btns);
+    const del = el('button', 'Sil', 'small', moreRow);
     del.type = 'button';
     del.onclick = async () => {
       if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Tekrar dokun'; return; }
@@ -555,6 +589,7 @@ function renderNoteList(container) {
       refreshDiagnostics();
     };
 
+    btns.append(more);
     card.append(btns);
 
     if (moveOpenIds.has(n.id)) {

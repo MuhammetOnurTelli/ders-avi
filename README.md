@@ -5,7 +5,7 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 ## Mimari (v3 Modüler Yapı)
 
 - `index.html` — Üst çubuk (ders seçici, sprint, `⌘K`, tema, `Okuma modu`, Ayarlar çekmecesi), 2 sütunlu Stüdyo görünümü, dikkat dağıtmayan Odak HUD + açılır Denetçi ve sağdan açılan Ayarlar çekmecesi
-- `styles/base.css` — Obsidyen & Mor tokenları (`#0b0d12` / `#12151e` / `#8b5cf6`), temiz açık tema, 4 kontrollü vurgu rengi, sürükle-bırak alanı, çekmece, komut paleti ve yüksek kontrast `data-calm` geçersiz kılması
+- `styles/base.css` — Sadeleştirilmiş **Obsidyen & Ametist** yüzey paleti (`#090b10` / `#11141d` / `#8b5cf6`, ince 1px saç teli kenarlıklar, dengeli boşluk ve 740px odak okuma sütunu), temiz açık tema, 4 kontrollü vurgu rengi, maskot çerçevesi, açılır ayarlar, çekmece, komut paleti ve yüksek kontrast `data-calm` geçersiz kılması
 - `styles/modes.css` — Odak sahnesi, oyun modları, Sınav Takvimi, Feynman, Başarımlar, Canavar Koleksiyonu, Leitner kutuları ve ustalık paneli stilleri
 - `styles/print.css` — `@media print` çalışma kâğıdı ve kesilebilir bilgi kartı stilleri
 - `js/state.js` — Ortak durum, güvenli zamanlayıcılar (`setSafeInterval` / `setSafeTimeout`), görünüm temizleme (`registerViewCleanup` → TTS/STT iptali) ve `AbortController` yaşam döngüsü
@@ -22,7 +22,7 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 - `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`Ctrl+K`/`Cmd+K`, `1–4`, `Space`/`Enter`, `E` şık açıklamaları / sınav güveni, `K`/`B`, `Esc`) ve Service Worker kaydı
 - `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi — **22** rota, loopback `Host` kontrolü ve anahtar redaksiyonu)
 - `manifest.webmanifest` — PWA tanımı (`any` + `maskable` ikonlar, `orientation: any`, göreli `./` yolları)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v19`, **21** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v20`, **21** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

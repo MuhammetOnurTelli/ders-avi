@@ -21,7 +21,7 @@
 <main class="workspace">
   <header class="app-bar">
     <div class="brand-group">
-      <img src="./icon-192.png" class="brand-icon" alt="" width="30" height="30">
+      <img src="./icon-192.png" class="brand-icon" alt="" width="32" height="32">
       <h1>Ders Avı</h1>
       <select id="top-folder" class="folder-sel" aria-label="Aktif ders"></select>
     </div>
@@ -69,43 +69,48 @@
           <input type="file" id="file" accept=".pdf,.txt,.md,image/jpeg,image/png,image/webp" multiple>
         </label>
 
-        <div class="row intake-opts">
-          <label class="hint">PDF sayfa aralığı: <input type="text" id="pdf-range" class="range-input" placeholder="ör. 1-5, 8 (tümü için boş)"></label>
-          <label class="hint check-lbl"><input type="checkbox" id="pdf-ocr"> Taranmış PDF için OCR dene</label>
-        </div>
-
         <textarea id="text" aria-label="Ders notu" placeholder="…veya ders notunu buraya yapıştır (en az 200 karakter)"></textarea>
 
-        <div class="intake-foot">
-          <div class="row">
-            <label class="hint">Zorluk:
-              <select id="level">
-                <option value="kolay">Kolay</option>
-                <option value="orta" selected>Orta</option>
-                <option value="sinav">Sınav</option>
-              </select>
-            </label>
-            <label class="hint">Tarama:
-              <select id="coverage">
-                <option value="quick">Hızlı</option>
-                <option value="comprehensive" selected>Kapsamlı</option>
-                <option value="full">Tam Tarama (Tüm PDF)</option>
-              </select>
-            </label>
-            <label class="hint">Soru üst sınırı:
-              <select id="qcap">
-                <option value="20">20</option>
-                <option value="40" selected>40</option>
-                <option value="60">60</option>
-                <option value="80">80</option>
-                <option value="120">120</option>
-              </select>
-            </label>
-            <span id="count" class="hint mono"></span>
+        <details class="subtle-opts" id="intake-opts">
+          <summary>⚙ Tarama ve zorluk ayarları <span id="intake-summary" class="hint mono"></span></summary>
+          <div class="subtle-opts-body">
+            <div class="row">
+              <label class="hint">Zorluk:
+                <select id="level">
+                  <option value="kolay">Kolay</option>
+                  <option value="orta" selected>Orta</option>
+                  <option value="sinav">Sınav</option>
+                </select>
+              </label>
+              <label class="hint">Tarama:
+                <select id="coverage">
+                  <option value="quick">Hızlı</option>
+                  <option value="comprehensive" selected>Kapsamlı</option>
+                  <option value="full">Tam Tarama (Tüm PDF)</option>
+                </select>
+              </label>
+              <label class="hint">Soru üst sınırı:
+                <select id="qcap">
+                  <option value="20">20</option>
+                  <option value="40" selected>40</option>
+                  <option value="60">60</option>
+                  <option value="80">80</option>
+                  <option value="120">120</option>
+                </select>
+              </label>
+            </div>
+            <div class="row intake-opts">
+              <label class="hint">PDF sayfa aralığı: <input type="text" id="pdf-range" class="range-input" placeholder="ör. 1-5, 8 (tümü için boş)"></label>
+              <label class="hint check-lbl"><input type="checkbox" id="pdf-ocr"> Taranmış PDF için OCR dene</label>
+            </div>
           </div>
+        </details>
+
+        <div class="intake-foot">
+          <span id="count" class="hint mono"></span>
           <div class="row">
-            <button class="small" id="save-note-btn" type="button">Notu Derse Kaydet</button>
-            <button class="main" id="go" type="button">Ders Havuzunu Hazırla / Eksikleri Tara</button>
+            <button class="small" id="save-note-btn" type="button">Sadece kaydet</button>
+            <button class="main" id="go" type="button">Soruları Hazırla</button>
           </div>
         </div>
         <div id="gen-prog" class="hp gen-prog" hidden><i></i></div>
