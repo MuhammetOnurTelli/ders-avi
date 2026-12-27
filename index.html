@@ -4,118 +4,193 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ders Avı</title>
-<meta name="theme-color" content="#1d2f6f">
+<meta name="theme-color" content="#0b0d12">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<meta name="claude:search" content="Ders notundan soru üreten oyunlu çalışma platformu (v2). PDF/TXT/OCR destekli, IndexedDB kütüphaneli, Sınav Simülasyonu, Canavar Savaşı v2, Macera v2, Ustalık Paneli ve 1-4 tuşlarıyla cevaplama içerir.">
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@500;800&display=swap" rel="stylesheet">
+<meta name="claude:search" content="Ders notundan soru üreten oyunlu çalışma platformu (v3). PDF/TXT/OCR destekli, IndexedDB kütüphaneli, Sınav Simülasyonu, Canavar Savaşı v2, Macera v2, Feynman, Ustalık Paneli ve 1-4 tuşlarıyla cevaplama içerir.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./styles/base.css">
 <link rel="stylesheet" href="./styles/modes.css">
 <link rel="stylesheet" href="./styles/print.css" media="print">
 </head>
 <body>
-<main>
-<div class="app-bar">
-  <h1>Ders Avı</h1>
-  <div class="bar-actions">
-    <div id="sprint-pill" class="sprint-pill" aria-label="Çalışma sprint sayacı">
-      <button id="sprint-open" type="button" title="Sprint ayarları" aria-label="Sprint ayarları" aria-expanded="false">⏱</button>
-      <span id="sprint-time">25:00</span>
-      <button id="sprint-toggle" type="button" aria-label="Sprint başlat veya duraklat">▶</button>
-      <button id="sprint-reset" type="button" aria-label="Sprint sıfırla">↺</button>
+<main class="workspace">
+  <header class="app-bar">
+    <div class="brand-group">
+      <img src="./icon-192.png" class="brand-icon" alt="" width="30" height="30">
+      <h1>Ders Avı</h1>
+      <select id="top-folder" class="folder-sel" aria-label="Aktif ders"></select>
     </div>
-    <button id="cmd-open" class="small" type="button" title="Komut Paleti (Ctrl+K)" aria-label="Komut Paleti">⌘K</button>
-    <select id="accent" class="small-sel" aria-label="Defter teması">
-      <option value="indigo">Çivit</option>
-      <option value="dusk">Mor</option>
-      <option value="forest">Orman</option>
-      <option value="sepia">Sepya</option>
-    </select>
-    <button id="sound" class="small" type="button" aria-pressed="true">Ses açık</button>
-    <button id="calm" class="small" type="button" aria-pressed="false">Okuma modu</button>
+    <div class="bar-actions">
+      <div id="sprint-pill" class="sprint-pill" aria-label="Çalışma sprint sayacı">
+        <button id="sprint-open" type="button" title="Sprint ayarları" aria-label="Sprint ayarları" aria-expanded="false">⏱</button>
+        <span id="sprint-time">25:00</span>
+        <button id="sprint-toggle" type="button" aria-label="Sprint başlat veya duraklat">▶</button>
+        <button id="sprint-reset" type="button" aria-label="Sprint sıfırla">↺</button>
+      </div>
+      <button id="cmd-open" class="small" type="button" title="Komut Paleti (Ctrl+K)" aria-label="Komut Paleti">⌘K</button>
+      <button id="theme-toggle" class="small" type="button" title="Tema değiştir" aria-label="Koyu veya açık tema" aria-pressed="true">☾</button>
+      <button id="calm" class="small" type="button" aria-pressed="false">Okuma modu</button>
+      <button id="settings-open" class="small settings-btn" type="button" aria-haspopup="dialog" aria-controls="settings-drawer">
+        <span id="ai-dot" class="status-dot" aria-hidden="true"></span>
+        Ayarlar
+      </button>
+    </div>
+  </header>
+
+  <div id="sprint-cfg" class="sprint-cfg" hidden>
+    <button class="small" type="button" data-preset="25/5">25/5</button>
+    <button class="small" type="button" data-preset="15/3">15/3</button>
+    <button class="small" type="button" data-preset="50/10">50/10</button>
+    <label>Çalışma <input id="sp-work" type="number" min="1" max="120" value="25"> dk</label>
+    <label>Mola <input id="sp-break" type="number" min="1" max="60" value="5"> dk</label>
+    <button id="sprint-apply" class="main" type="button">Uygula</button>
   </div>
-</div>
+  <p id="sprint-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 
-<div id="sprint-cfg" class="sprint-cfg" hidden>
-  <button class="small" type="button" data-preset="25/5">25/5</button>
-  <button class="small" type="button" data-preset="15/3">15/3</button>
-  <button class="small" type="button" data-preset="50/10">50/10</button>
-  <label>Çalışma <input id="sp-work" type="number" min="1" max="120" value="25"> dk</label>
-  <label>Mola <input id="sp-break" type="number" min="1" max="60" value="5"> dk</label>
-  <button id="sprint-apply" class="main" type="button">Uygula</button>
-</div>
-<p id="sprint-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+  <section id="start" class="studio-grid">
+    <div class="studio-main">
+      <div class="panel intake-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Çalışma Stüdyosu</h2>
+            <p class="hint">Notunu yükle veya yapıştır; soru, kart ve oyun destesini tek tıkla hazırla.</p>
+          </div>
+          <div id="folders" class="folder-create"></div>
+        </div>
 
-<section id="start">
-  <p>Ders notunu ver, oyunlu çalışma destesine dönüşsün. Her doğru cevap canavara bir darbe.</p>
-  <div id="planner"></div>
-  <div id="lib"></div>
-  <input type="file" id="deck-import" accept=".json,.dersavi.json" hidden>
+        <label class="dropzone" id="dropzone" for="file">
+          <span class="dz-title">PDF, TXT, MD veya not fotoğrafı bırak ya da seç</span>
+          <span class="dz-sub">Maksimum 20 MB · Çoklu dosya desteklenir</span>
+          <input type="file" id="file" accept=".pdf,.txt,.md,image/jpeg,image/png,image/webp" multiple>
+        </label>
 
-  <h2>1. Dersini seç</h2>
-  <div id="folders"></div>
+        <div class="row intake-opts">
+          <label class="hint">PDF sayfa aralığı: <input type="text" id="pdf-range" class="range-input" placeholder="ör. 1-5, 8 (tümü için boş)"></label>
+          <label class="hint check-lbl"><input type="checkbox" id="pdf-ocr"> Taranmış PDF için OCR dene</label>
+        </div>
 
-  <h2>2. Notunu ekle</h2>
-  <p><label>PDF, TXT, MD ya da not fotoğrafı seç: <input type="file" id="file" accept=".pdf,.txt,.md,image/jpeg,image/png,image/webp" multiple></label></p>
-  <div class="row">
-    <label class="hint">PDF sayfa aralığı: <input type="text" id="pdf-range" class="range-input" placeholder="ör. 1-5, 8 (tümü için boş)"></label>
-    <label class="hint"><input type="checkbox" id="pdf-ocr" style="width:auto;vertical-align:middle"> Taranmış PDF için OCR dene</label>
+        <textarea id="text" aria-label="Ders notu" placeholder="…veya ders notunu buraya yapıştır (en az 200 karakter)"></textarea>
+
+        <div class="intake-foot">
+          <div class="row">
+            <label class="hint">Zorluk:
+              <select id="level">
+                <option value="kolay">Kolay</option>
+                <option value="orta" selected>Orta</option>
+                <option value="sinav">Sınav</option>
+              </select>
+            </label>
+            <span id="count" class="hint mono"></span>
+          </div>
+          <button class="main" id="go" type="button">Oyunları hazırla</button>
+        </div>
+        <p id="msg" role="status" aria-live="polite" aria-atomic="true"></p>
+      </div>
+
+      <div class="panel lib-panel">
+        <div id="lib"></div>
+        <input type="file" id="deck-import" accept=".json,.dersavi.json" hidden>
+      </div>
+    </div>
+
+    <aside class="studio-side">
+      <div id="studio-deck" class="panel"></div>
+      <div id="planner"></div>
+    </aside>
+  </section>
+
+  <div id="focus-hud" class="focus-hud" aria-label="Odak üst çubuğu">
+    <button id="focus-home" class="small" type="button">← Stüdyo</button>
+    <div id="hud-xp" class="hud-xp"></div>
+    <span id="hud-streak" class="pill active"></span>
+    <span id="hud-folder" class="pill"></span>
+    <button id="inspector-toggle" class="small" type="button" aria-expanded="false" aria-controls="focus-inspector">Denetçi</button>
   </div>
-  <textarea id="text" aria-label="Ders notu" placeholder="…ya da notunu buraya yapıştır"></textarea>
 
-  <h2>3. Soruları hazırla</h2>
-  <p><label>Zorluk: <select id="level"><option value="kolay">Kolay</option><option value="orta" selected>Orta</option><option value="sinav">Sınav</option></select></label></p>
-  <button class="main" id="go" type="button">Oyunları hazırla</button>
-  <p id="count" class="hint" style="margin:0"></p>
-  <p id="msg" role="status" aria-live="polite" aria-atomic="true"></p>
-
-  <details id="ai-box">
-    <summary>Yapay zekâ ayarı (Gemini API — isteğe bağlı)</summary>
-    <p><code>claude.ai</code> dışındaysan (ör. GitHub Pages veya yerel PC uygulaması), yeni soru üretmek için kendi Gemini API anahtarını girebilirsin. Anahtar dosyaya gömülmez ve yedeklere dahil edilmez.</p>
-    <p><label>Gemini API anahtarı:<br><input type="password" id="gkey" autocomplete="off" spellcheck="false" placeholder="Gemini API anahtarını yapıştır" aria-label="Gemini API anahtarı" style="width:100%"></label></p>
-    <p><label>Model: <select id="gmodel"><option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Önerilen)</option><option value="gemini-3-flash-preview">gemini-3-flash-preview</option><option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option></select></label></p>
-    <p><label><input type="checkbox" id="gremember" checked style="width:auto;vertical-align:middle"> Bu tarayıcıda hatırla (işaretsizse yalnızca bu oturumda kalır)</label></p>
-    <div class="row">
-      <button class="main" id="gsave" type="button">Anahtarı kaydet</button>
-      <button class="small" id="gtest" type="button">Bağlantıyı test et</button>
-      <button class="small" id="gclear" type="button">Anahtarı sil</button>
-    </div>
-    <p id="gmsg" role="status" aria-live="polite" aria-atomic="true"></p>
-  </details>
-
-  <details id="diag-box">
-    <summary>Sistem tanılama (Depolama, önbellek ve proxy)</summary>
-    <div id="diag-grid" class="diag-grid"></div>
-    <div class="row">
-      <button class="small" id="diag-refresh" type="button">Yenile</button>
-      <button class="small" id="diag-sw-update" type="button">Önbelleği yenile</button>
-      <button class="small" id="diag-migrate" type="button">Eski (v1) verileri aktar</button>
-    </div>
-    <p id="dmsg" role="status" aria-live="polite" aria-atomic="true" class="hint"></p>
-  </details>
-
-  <details id="backup">
-    <summary>Yedekle ve geri yükle (v2 · v1 uyumlu)</summary>
-    <p>Yedek; notlarını, soru setlerini, oturumlarını, XP'ni, serini ve yanlışlarını içerir (API anahtarı dahil edilmez).</p>
-    <textarea id="data" aria-label="Yedek metni" style="height:96px;font-size:.8rem" placeholder="Geri yüklemek için v1 veya v2 yedek JSON metnini buraya yapıştır"></textarea>
-    <div id="bpreview" class="backup-preview" hidden></div>
-    <div class="row">
-      <label class="hint"><input type="radio" name="bmode" value="merge" checked> Birleştir (mevcut veriyi koru)</label>
-      <label class="hint"><input type="radio" name="bmode" value="overwrite"> Üzerine yaz (mevcut veriyi sıfırla)</label>
-    </div>
-    <div class="row">
-      <button class="main" id="export" type="button">Yedek kopyala</button>
-      <button class="small" id="export-dl" type="button">JSON indir</button>
-      <button class="main" id="import" type="button">Geri yükle</button>
-    </div>
-    <p id="bmsg" role="status" aria-live="polite" aria-atomic="true"></p>
-  </details>
-</section>
-
-<section id="game" hidden></section>
+  <div class="focus-shell">
+    <section id="game" hidden></section>
+    <aside id="focus-inspector" class="focus-inspector panel" hidden aria-label="Konu ustalığı ve kısayollar"></aside>
+  </div>
 </main>
+
+<div id="settings-drawer" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-label="Ayarlar ve Sistem">
+  <div class="drawer-panel">
+    <div class="drawer-head">
+      <h2>Ayarlar & Sistem</h2>
+      <button id="settings-close" class="small" type="button" aria-label="Ayarları kapat">Esc</button>
+    </div>
+    <div class="drawer-body">
+      <div class="drawer-card">
+        <h3>Görünüm & Ses</h3>
+        <div class="row">
+          <label class="hint">Vurgu rengi:
+            <select id="accent" class="small-sel" aria-label="Vurgu rengi">
+              <option value="indigo">Mor / Çivit</option>
+              <option value="dusk">Eflatun</option>
+              <option value="forest">Zümrüt</option>
+              <option value="sepia">Kehribar</option>
+            </select>
+          </label>
+          <button id="sound" class="small" type="button" aria-pressed="true">Ses açık</button>
+        </div>
+      </div>
+
+      <details id="ai-box" open>
+        <summary>Yapay zekâ ayarı (Gemini API — isteğe bağlı)</summary>
+        <p class="hint"><code>claude.ai</code> dışındaysan (ör. GitHub Pages veya yerel PC uygulaması), yeni soru üretmek için kendi Gemini API anahtarını girebilirsin. Anahtar dosyaya gömülmez ve yedeklere dahil edilmez.</p>
+        <p><label class="hint">Gemini API anahtarı:<br><input type="password" id="gkey" autocomplete="off" spellcheck="false" placeholder="Gemini API anahtarını yapıştır" aria-label="Gemini API anahtarı" style="width:100%"></label></p>
+        <p><label class="hint">Model:
+          <select id="gmodel">
+            <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Önerilen)</option>
+            <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+            <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+          </select>
+        </label></p>
+        <p><label class="hint check-lbl"><input type="checkbox" id="gremember" checked> Bu tarayıcıda hatırla (işaretsizse yalnızca bu oturumda kalır)</label></p>
+        <div class="row">
+          <button class="main" id="gsave" type="button">Anahtarı kaydet</button>
+          <button class="small" id="gtest" type="button">Bağlantıyı test et</button>
+          <button class="small" id="gclear" type="button">Anahtarı sil</button>
+        </div>
+        <p id="gmsg" role="status" aria-live="polite" aria-atomic="true" class="hint"></p>
+      </details>
+
+      <details id="diag-box">
+        <summary>Sistem tanılama (Depolama, önbellek ve proxy)</summary>
+        <div id="diag-grid" class="diag-grid"></div>
+        <div class="row">
+          <button class="small" id="diag-refresh" type="button">Yenile</button>
+          <button class="small" id="diag-sw-update" type="button">Önbelleği yenile</button>
+          <button class="small" id="diag-migrate" type="button">Eski (v1) verileri aktar</button>
+        </div>
+        <p id="dmsg" role="status" aria-live="polite" aria-atomic="true" class="hint"></p>
+      </details>
+
+      <details id="backup">
+        <summary>Yedekle ve geri yükle (v2 · v1 uyumlu)</summary>
+        <p class="hint">Yedek; notlarını, soru setlerini, oturumlarını, XP'ni, serini ve yanlışlarını içerir (API anahtarı dahil edilmez).</p>
+        <textarea id="data" aria-label="Yedek metni" style="height:96px;font-size:.8rem" placeholder="Geri yüklemek için v1 veya v2 yedek JSON metnini buraya yapıştır"></textarea>
+        <div id="bpreview" class="backup-preview" hidden></div>
+        <div class="row">
+          <label class="hint check-lbl"><input type="radio" name="bmode" value="merge" checked> Birleştir</label>
+          <label class="hint check-lbl"><input type="radio" name="bmode" value="overwrite"> Üzerine yaz</label>
+        </div>
+        <div class="row">
+          <button class="main" id="export" type="button">Yedek kopyala</button>
+          <button class="small" id="export-dl" type="button">JSON indir</button>
+          <button class="main" id="import" type="button">Geri yükle</button>
+        </div>
+        <p id="bmsg" role="status" aria-live="polite" aria-atomic="true" class="hint"></p>
+      </details>
+    </div>
+  </div>
+</div>
+
 <div id="cmd-palette" class="cmd-backdrop" hidden role="dialog" aria-modal="true" aria-label="Komut Paleti">
   <div class="cmd-modal">
     <div class="cmd-head">
@@ -125,6 +200,7 @@
     <div id="cmd-list" class="cmd-list" role="listbox"></div>
   </div>
 </div>
+
 <section id="print-sheet" class="print-sheet" aria-hidden="true"></section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>

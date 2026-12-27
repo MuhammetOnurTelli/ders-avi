@@ -120,7 +120,9 @@ export const S = {
     bestiary: () => {},
     openPalette: () => {},
     printSheet: () => {},
-    renderPlanner: () => {}
+    renderPlanner: () => {},
+    openSettings: () => {},
+    syncFocusHud: () => {}
   }
 };
 

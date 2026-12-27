@@ -19,10 +19,10 @@ import { playSound } from './audio.js';
 
 // === 1. Notebook Accent Themes ===
 export const ACCENTS = [
-  ['indigo', 'Klasik Çivit'],
-  ['dusk', 'Mor Alacakaranlık'],
-  ['forest', 'Orman Masası'],
-  ['sepia', 'Sıcak Sepya']
+  ['indigo', 'Mor / Çivit'],
+  ['dusk', 'Eflatun'],
+  ['forest', 'Zümrüt'],
+  ['sepia', 'Kehribar']
 ];
 const ACCENT_STORAGE = 'accent_theme';
 
@@ -971,6 +971,8 @@ function getPaletteCommands() {
     cmds.push({ group: 'Dersler', label: '📁 Ders: ' + (f || 'Genel'), run: () => S.nav.openFolder(f) });
   });
   cmds.push(
+    { group: 'Ayarlar', label: '⚙ Ayarlar, API & Tanılama', run: () => S.nav.openSettings?.('ai-box') },
+    { group: 'Ayarlar', label: '☀/☾ Koyu / Açık Tema Değiştir', run: () => $('theme-toggle')?.click() },
     { group: 'Ayarlar', label: '👁 Okuma Modu Aç/Kapat', run: () => $('calm')?.click() },
     { group: 'Ayarlar', label: '🔊 Ses Aç/Kapat', run: () => $('sound')?.click() }
   );

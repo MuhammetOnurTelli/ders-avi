@@ -1,12 +1,12 @@
 # Ders Avı (v3)
 
-Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çalışma platformu. Çizgili defter estetiğini, mor canavar maskotunu, Türkçe arayüzü, açık/koyu temayı, **Okuma modu**nu (`data-calm`) ve `1–4` klavye kısayollarını koruyarak **IndexedDB**, **PDF sayfa aralığı / OCR**, **Sınav Simülasyonu**, **Canavar Savaşı v2**, **Macera Haritası v2**, **Ustalık Paneli**, **Pomodoro / Sprint**, **Sınav Takvimi & Son 24 Saat**, **Feynman Modu (`tr-TR` sesle anlatma)**, **Kör Nokta Avcısı**, **Kod/Matematik + Sesli Oku (TTS)**, **Başarımlar & Canavar Koleksiyonu**, **Komut Paleti (`Ctrl+K`)**, **`.dersavi.json` deste paylaşımı** ve **yazdırılabilir çalışma kâğıdı** özelliklerini sunar.
+Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çalışma platformu. Keskin **Obsidyen & Mor** koyu çalışma alanı estetiğini (isteğe bağlı temiz açık tema ve yüksek kontrastlı **Okuma modu** `data-calm` ile), mor canavar maskotunu, Türkçe arayüzü ve `1–4` klavye kısayollarını koruyarak **IndexedDB**, **PDF sayfa aralığı / OCR**, **Sınav Simülasyonu**, **Canavar Savaşı v2**, **Macera Haritası v2**, **Ustalık Paneli**, **Pomodoro / Sprint**, **Sınav Takvimi & Son 24 Saat**, **Feynman Modu (`tr-TR` sesle anlatma)**, **Kör Nokta Avcısı**, **Kod/Matematik + Sesli Oku (TTS)**, **Başarımlar & Canavar Koleksiyonu**, **Komut Paleti (`Ctrl+K`)**, **`.dersavi.json` deste paylaşımı** ve **yazdırılabilir çalışma kâğıdı** özelliklerini sunar.
 
 ## Mimari (v3 Modüler Yapı)
 
-- `index.html` — Semantik uygulama kabuğu, komut paleti ve yazdırılabilir şablon
-- `styles/base.css` — Tema, 4 defter vurgusu (Çivit / Mor / Orman / Sepya), çizgili defter estetiği, kod/matematik/TTS, komut paleti ve `data-calm` yüksek kontrast geçersiz kılması
-- `styles/modes.css` — Oyun modları, Sınav Takvimi, Feynman, Başarımlar, Canavar Koleksiyonu, Leitner kutuları ve ustalık paneli stilleri
+- `index.html` — Üst çubuk (ders seçici, sprint, `⌘K`, tema, `Okuma modu`, Ayarlar çekmecesi), 2 sütunlu Stüdyo görünümü, dikkat dağıtmayan Odak HUD + açılır Denetçi ve sağdan açılan Ayarlar çekmecesi
+- `styles/base.css` — Obsidyen & Mor tokenları (`#0b0d12` / `#12151e` / `#8b5cf6`), temiz açık tema, 4 kontrollü vurgu rengi, sürükle-bırak alanı, çekmece, komut paleti ve yüksek kontrast `data-calm` geçersiz kılması
+- `styles/modes.css` — Odak sahnesi, oyun modları, Sınav Takvimi, Feynman, Başarımlar, Canavar Koleksiyonu, Leitner kutuları ve ustalık paneli stilleri
 - `styles/print.css` — `@media print` çalışma kâğıdı ve kesilebilir bilgi kartı stilleri
 - `js/state.js` — Ortak durum, güvenli zamanlayıcılar (`setSafeInterval` / `setSafeTimeout`), görünüm temizleme (`registerViewCleanup` → TTS/STT iptali) ve `AbortController` yaşam döngüsü
 - `js/db.js` — IndexedDB (`ders-avi-v2` v2: `kv`, `notes`, `sets`, `chunks`, `sessions`) + `localStorage`/bellek yedek katmanı, v1→v2 geçişi, Sınav Takvimi / karışıklık / başarım / koleksiyon kaydı, Yedek v2 ve JSON/Markdown/CSV dışa aktarma
@@ -21,7 +21,7 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 - `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`Ctrl+K`/`Cmd+K`, `1–4`, `Space`/`Enter`, `E`/`K`/`B`, `Esc`) ve Service Worker kaydı
 - `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi — **21** rota, loopback `Host` kontrolü ve anahtar redaksiyonu)
 - `manifest.webmanifest` — PWA tanımı (`any` + `maskable` ikonlar, `orientation: any`, göreli `./` yolları)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v12`, **20** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v13`, **20** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

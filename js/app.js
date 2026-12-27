@@ -1,12 +1,13 @@
 // Main entry point for Ders Avı v2 ES-module PWA
 
-import { S, $, say, registerNav } from './state.js';
-import { initDB } from './db.js';
+import { S, $, el, say, registerNav, resetView } from './state.js';
+import { initDB, currentStreak } from './db.js';
 import { extractPdfText, getSample, aiErrorMsg, loadDeck } from './ai.js';
 import { menu, round, report, reloadPart, exam } from './games.js';
-import { showLib, showFolders, openFolder, initAIPanel, initBackupUI } from './ui.js';
+import { showLib, showFolders, openFolder, initAIPanel, initBackupUI, initSettingsDrawer, openSettingsDrawer, closeSettingsDrawer } from './ui.js';
 import { dashboard, initSprintTimer, initDiagnostics, refreshDiagnostics } from './analytics.js';
 import { isMuted, setMuted, playSound } from './audio.js';
+import { getTopicMastery } from './sr.js';
 import {
   feynman, blindSpotHunter, cram24h, achievementsView, renderPlanner,
   initAccentTheme, initCommandPalette, openPalette, printStudySheet, importShareDeckFile
@@ -30,7 +31,9 @@ registerNav({
   bestiary: achievementsView,
   openPalette,
   printSheet: printStudySheet,
-  renderPlanner
+  renderPlanner,
+  openSettings: openSettingsDrawer,
+  syncFocusHud
 });
 
 function counted() {
@@ -47,6 +50,81 @@ function setCalm(on) {
   $('calm').setAttribute('aria-pressed', on);
 }
 
+const THEME_STORAGE = 'theme_mode';
+function applyTheme(mode) {
+  const m = mode === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', m);
+  const btn = $('theme-toggle');
+  if (btn) {
+    btn.textContent = m === 'dark' ? '☾' : '☀';
+    btn.setAttribute('aria-pressed', String(m === 'dark'));
+    btn.setAttribute('title', m === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç');
+  }
+}
+
+function initThemeMode() {
+  let saved = 'dark';
+  try { saved = localStorage.getItem(THEME_STORAGE) || 'dark'; } catch {}
+  applyTheme(saved);
+  const btn = $('theme-toggle');
+  if (btn) {
+    btn.onclick = () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      applyTheme(next);
+      try { localStorage.setItem(THEME_STORAGE, next); } catch {}
+    };
+  }
+}
+
+export function syncFocusHud() {
+  const xpBox = $('hud-xp');
+  if (xpBox) {
+    xpBox.textContent = '';
+    const lvl = 1 + Math.floor((S.xp || 0) / 500);
+    const mod = (S.xp || 0) % 500;
+    el('span', `Sv.${lvl}`, 'mono', xpBox);
+    const track = el('div', '', 'xp-track', xpBox);
+    const fill = document.createElement('i');
+    fill.style.width = (mod / 5) + '%';
+    track.append(fill);
+  }
+  const st = $('hud-streak');
+  if (st) st.textContent = `🔥 ${currentStreak()} gün`;
+  const fd = $('hud-folder');
+  if (fd) fd.textContent = S.folder || 'Genel';
+
+  const insp = $('focus-inspector');
+  if (!insp) return;
+  insp.textContent = '';
+  el('h3', 'Konu Ustalığı', '', insp);
+  const rows = getTopicMastery().slice(0, 5);
+  if (!rows.length) {
+    el('p', 'İstatistik için birkaç soru çöz.', 'hint', insp);
+  } else {
+    rows.forEach((r) => {
+      const row = el('div', '', 'topic-row', insp);
+      el('span', `${r.topic} · %${Math.round(r.ratio * 100)}`, 'hint', row);
+      const bar = el('div', '', 'hp', row);
+      const fill = document.createElement('i');
+      fill.style.cssText = `width:${Math.round(r.ratio * 100)}%;background:var(--${r.ratio < 0.6 ? 'bad' : 'ok'})`;
+      bar.append(fill);
+    });
+  }
+  el('h3', 'Kısayollar', '', insp);
+  const ul = el('ul', '', 'kbd-list', insp);
+  [
+    ['Seçenek / Puan', '1–4'],
+    ['Çevir / İlerle', 'Space / Enter'],
+    ['Sınav güveni', 'E / K / B'],
+    ['Komut paleti', 'Ctrl+K'],
+    ['Geri dön', 'Esc']
+  ].forEach(([lbl, key]) => {
+    const li = el('li', '', '', ul);
+    el('span', lbl, '', li);
+    el('kbd', key, '', li);
+  });
+}
+
 function bindEvents() {
   // Calm mode
   try { setCalm(localStorage.getItem('calm') === '1'); } catch {}
@@ -55,6 +133,49 @@ function bindEvents() {
     setCalm(on);
     try { localStorage.setItem('calm', on ? '1' : '0'); } catch {}
   };
+
+  // Focus HUD buttons
+  if ($('focus-home')) {
+    $('focus-home').onclick = () => {
+      resetView();
+      $('game').hidden = true;
+      $('start').hidden = false;
+      showLib();
+    };
+  }
+  if ($('inspector-toggle')) {
+    $('inspector-toggle').onclick = () => {
+      const insp = $('focus-inspector');
+      if (!insp) return;
+      insp.hidden = !insp.hidden;
+      $('inspector-toggle').setAttribute('aria-expanded', String(!insp.hidden));
+      if (!insp.hidden) syncFocusHud();
+    };
+  }
+  if (typeof MutationObserver !== 'undefined' && $('game')) {
+    const obs = new MutationObserver(() => {
+      if (!$('game').hidden) syncFocusHud();
+    });
+    obs.observe($('game'), { attributes: true, attributeFilter: ['hidden'] });
+  }
+
+  // Dropzone drag & drop
+  const dz = $('dropzone');
+  const fileIn = $('file');
+  if (dz && fileIn) {
+    ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dz.classList.add('drag');
+    }));
+    ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dz.classList.remove('drag');
+    }));
+    dz.addEventListener('drop', (e) => {
+      const files = e.dataTransfer?.files;
+      if (files?.length) handleFiles(files);
+    });
+  }
 
   // Audio mute toggle
   const syncMute = () => {
@@ -85,7 +206,7 @@ function bindEvents() {
   };
 
   // File ingestion (PDF layout-aware + page range + optional canvas OCR + images + TXT/MD)
-  $('file').onchange = async (e) => {
+  async function handleFiles(fileList) {
     say('Dosyalar okunuyor…');
     const bad = [];
     const big = [];
@@ -97,7 +218,7 @@ function bindEvents() {
     const enableOcr = Boolean($('pdf-ocr')?.checked);
     $('go').disabled = $('file').disabled = true;
 
-    for (const f of e.target.files) {
+    for (const f of fileList) {
       try {
         let out = '';
         if (f.size > 20e6) { big.push(f.name); continue; }
@@ -122,7 +243,7 @@ function bindEvents() {
       } catch (err) {
         bad.push(f.name);
         if (err?.code === 'unavailable' || err?.code === 'auth' || err?.code === 'referrer') {
-          if ($('ai-box')) $('ai-box').open = true;
+          openSettingsDrawer('ai-box');
           noteErr = ' ' + aiErrorMsg(err, 'Fotoğraf okunamadı.');
         } else if (err?.code === 'safety' || err?.code === 'timeout' || err?.code === 'rate_limited') {
           noteErr = ' ' + aiErrorMsg(err, 'Fotoğraf okunamadı.');
@@ -141,9 +262,10 @@ function bindEvents() {
       (big.length ? ' 20 MB sınırını aştığı için açılmadı: ' + big.join(', ') : '') +
       noteErr
     );
-    e.target.value = '';
+    $('file').value = '';
     $('go').disabled = $('file').disabled = false;
-  };
+  }
+  $('file').onchange = (e) => handleFiles(e.target.files);
 
   if ($('cmd-open')) $('cmd-open').onclick = openPalette;
   if ($('deck-import')) {
@@ -158,7 +280,13 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
+      closeSettingsDrawer();
       openPalette();
+      return;
+    }
+    const drawerOpen = $('settings-drawer') && !$('settings-drawer').hidden;
+    if (drawerOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeSettingsDrawer(); }
       return;
     }
     const paletteOpen = $('cmd-palette') && !$('cmd-palette').hidden;
@@ -191,9 +319,11 @@ function bindEvents() {
 }
 
 async function boot() {
+  initThemeMode();
   bindEvents();
   initAccentTheme();
   initCommandPalette();
+  initSettingsDrawer();
   initSprintTimer();
   initAIPanel();
   initBackupUI();
@@ -202,6 +332,7 @@ async function boot() {
   showLib();
   showFolders();
   renderPlanner();
+  syncFocusHud();
   refreshDiagnostics();
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

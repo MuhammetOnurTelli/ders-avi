@@ -667,6 +667,7 @@ export async function loadDeck(target = S.part) {
     if (S.shown) ({ full: S.full, part: S.part, parts: S.parts } = S.shown);
     if (e?.code === 'auth' || e?.code === 'referrer' || e?.code === 'unavailable') {
       if ($('ai-box')) $('ai-box').open = true;
+      S.nav.openSettings?.('ai-box');
     }
     say(e?.code === 'aborted' ? 'Hazırlama iptal edildi.' : aiErrorMsg(e, 'Soru üretilemedi. Bağlantını ve yapay zekâ ayarını kontrol edip tekrar dene.'));
     if (e?.code !== 'unavailable' && e?.code !== 'auth' && e?.code !== 'referrer') {

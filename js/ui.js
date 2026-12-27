@@ -12,50 +12,115 @@ import {
   formatDeckJSON, formatDeckMarkdown, formatDeckCSV, triggerDownload
 } from './db.js';
 import { GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, resetAI, getGeminiKey, getGeminiModel, checkLocalProxy, isLocalHost, getSample, describeErr } from './ai.js';
-import { dueList, validStats, resetSeenCache } from './sr.js';
+import { dueList, resetSeenCache } from './sr.js';
 import { round } from './games.js';
 import { dashboard, refreshDiagnostics } from './analytics.js';
 import { playSound } from './audio.js';
 import { renderPlanner, exportShareDeckFile, printStudySheet } from './v3.js';
 
-// === Library v2 ===
+// === Studio Side Deck Summary & Library v2 ===
+export function renderStudioSide() {
+  const deck = $('studio-deck');
+  if (!deck) return;
+  deck.textContent = '';
+
+  const lvl = 1 + Math.floor((S.xp || 0) / 500);
+  const xpMod = (S.xp || 0) % 500;
+  const streak = currentStreak();
+
+  const head = el('div', '', 'deck-head', deck);
+  el('h2', S.folder || 'Genel', '', head);
+  if (streak) el('span', '🔥 ' + streak + ' gün', 'pill active', head);
+  else el('span', 'Seviye ' + lvl, 'pill', head);
+
+  el('div', `Seviye ${lvl} · ${xpMod} / 500 XP`, 'hint mono', deck);
+  const bar = el('div', '', 'xp-track', deck);
+  const fill = document.createElement('i');
+  fill.style.width = (xpMod / 5) + '%';
+  bar.append(fill);
+
+  const kpis = el('div', '', 'deck-kpis', deck);
+  [
+    [String(S.qs?.length || 0), 'Soru'],
+    [String(S.pairs?.length || 0), 'Kavram'],
+    [String(S.lib?.length || 0), 'Not']
+  ].forEach(([v, l]) => {
+    const k = el('div', '', 'deck-kpi', kpis);
+    el('strong', v, '', k);
+    el('span', l, '', k);
+  });
+
+  const due = dueList();
+  if (due.length) {
+    const b = el('button', 'Bugünkü tekrar (' + due.length + ' soru)', 'due side-cta', deck);
+    b.type = 'button';
+    b.onclick = () => round(due.map((x) => x.s), 4, 1, 'Tekrar', 'golem');
+  }
+  if (S.weakPack?.length) {
+    const b = el('button', 'Zayıf Halka Paketi (' + S.weakPack.length + ')', 'weak-btn side-cta', deck);
+    b.type = 'button';
+    b.onclick = () => round(S.weakPack, 4, 1.5, 'Zayıf Halka', 'golem');
+  }
+  if (S.qs?.length) {
+    const b = el('button', '🎮 Oyun Menüsünü Aç', 'main side-cta', deck);
+    b.type = 'button';
+    b.onclick = () => { $('start').hidden = true; $('game').hidden = false; S.nav.menu(); };
+  }
+
+  el('h3', 'Hızlı başlat', '', deck);
+  const grid = el('div', '', 'mode-grid', deck);
+  const addMode = (label, go) => {
+    const b = el('button', label, '', grid);
+    b.type = 'button';
+    b.onclick = go;
+  };
+  addMode('📊 Ustalık Paneli', () => { $('start').hidden = true; $('game').hidden = false; dashboard(); });
+  addMode('🏆 Başarımlar', () => S.nav.achievements());
+  addMode('⚡ Son 24 Saat', () => S.nav.cram24h());
+  addMode('🗣️ Feynman', () => S.nav.feynman());
+  addMode('🎯 Kör Nokta', () => S.nav.blindSpot());
+  addMode('📥 Deste Yükle', () => $('deck-import')?.click());
+
+  if (S.qs?.length || S.mistakes?.length) {
+    const expRow = el('div', '', 'row', deck);
+    const mkExp = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'small';
+      b.textContent = label;
+      b.onclick = fn;
+      expRow.append(b);
+    };
+    const safeName = (S.folder || 'genel').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (S.qs?.length) {
+      mkExp('Paylaş (.dersavi.json)', () => exportShareDeckFile());
+      mkExp('Yazdır', () => printStudySheet('sheet'));
+      mkExp('JSON', () => triggerDownload(`ders-avi-${safeName}.json`, formatDeckJSON(S.folder || 'Genel', S.qs, S.pairs), 'application/json'));
+      mkExp('MD', () => triggerDownload(`ders-avi-${safeName}.md`, formatDeckMarkdown(S.folder || 'Genel', S.qs, S.pairs), 'text/markdown;charset=utf-8'));
+      mkExp('CSV', () => triggerDownload(`ders-avi-${safeName}.csv`, formatDeckCSV(S.qs), 'text/csv;charset=utf-8'));
+    }
+    if (S.mistakes?.length) {
+      mkExp('Yanlışlar CSV', () => triggerDownload(`ders-avi-${safeName}-yanlislar.csv`, formatDeckCSV(S.mistakes), 'text/csv;charset=utf-8'));
+    }
+  }
+}
+
 export function showLib() {
   const box = $('lib');
   if (!box) return;
   box.textContent = '';
 
-  const topStats = document.createElement('div');
-  topStats.className = 'note-meta';
-  if (currentStreak()) el('span', '🔥 Günlük seri: ' + currentStreak() + ' gün', 'pill active', topStats);
-  if (S.xp > 0) el('span', 'Seviye ' + (1 + Math.floor(S.xp / 500)) + ' · ' + S.xp + ' XP', 'pill', topStats);
-  if (topStats.childElementCount) box.append(topStats);
-
-  const actions = document.createElement('div');
-  actions.className = 'row';
-  const addBtn = (text, cls, go) => {
-    const b = document.createElement('button');
-    b.textContent = text;
-    b.className = cls;
-    b.type = 'button';
-    b.onclick = go;
-    actions.append(b);
-  };
-  const due = dueList();
-  if (due.length) addBtn('Bugünkü tekrar: ' + due.length, 'main', () => round(due.map((x) => x.s), 4, 1, 'Tekrar', 'golem'));
-  if (S.weakPack?.length) addBtn('Zayıf Halka: ' + S.weakPack.length, 'main', () => round(S.weakPack, 4, 1.5, 'Zayıf Halka', 'golem'));
-  if (validStats().length || S.sessions.length) {
-    addBtn('Ustalık Paneli', 'main', () => { $('start').hidden = true; $('game').hidden = false; dashboard(); });
-  }
-  addBtn('🏆 Başarımlar', 'small', () => S.nav.achievements());
-  addBtn('Deste Yükle', 'small', () => $('deck-import')?.click());
-  if (actions.childElementCount) box.append(actions);
+  renderStudioSide();
   renderPlanner();
 
-  if (!S.lib.length) return;
-
   const h = document.createElement('h2');
-  h.textContent = 'Kayıtlı notların (' + S.lib.length + ')';
+  h.textContent = S.lib.length ? 'Kayıtlı notların (' + S.lib.length + ')' : 'Kayıtlı notlar';
   box.append(h);
+
+  if (!S.lib.length) {
+    el('p', 'Henüz kayıtlı not yok. Yukarıdan PDF/TXT yükleyip soruları hazırladığında notların burada saklanır.', 'hint', box);
+    return;
+  }
 
   // Search bar
   const search = document.createElement('input');
@@ -91,32 +156,6 @@ export function showLib() {
   const listWrap = document.createElement('div');
   box.append(listWrap);
   renderNoteList(listWrap);
-
-  // Export deck / mistakes bar
-  if (S.qs?.length || S.mistakes?.length) {
-    const expRow = document.createElement('div');
-    expRow.className = 'row';
-    const mkExp = (label, fn) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'small';
-      b.textContent = label;
-      b.onclick = fn;
-      expRow.append(b);
-    };
-    const safeName = (S.folder || 'genel').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    if (S.qs?.length) {
-      mkExp('Deste: JSON', () => triggerDownload(`ders-avi-${safeName}.json`, formatDeckJSON(S.folder || 'Genel', S.qs, S.pairs), 'application/json'));
-      mkExp('Paylaş (.dersavi.json)', () => exportShareDeckFile());
-      mkExp('Deste: MD', () => triggerDownload(`ders-avi-${safeName}.md`, formatDeckMarkdown(S.folder || 'Genel', S.qs, S.pairs), 'text/markdown;charset=utf-8'));
-      mkExp('Deste: CSV', () => triggerDownload(`ders-avi-${safeName}.csv`, formatDeckCSV(S.qs), 'text/csv;charset=utf-8'));
-      mkExp('Yazdır', () => printStudySheet('sheet'));
-    }
-    if (S.mistakes?.length) {
-      mkExp('Yanlışlar: CSV', () => triggerDownload(`ders-avi-${safeName}-yanlislar.csv`, formatDeckCSV(S.mistakes), 'text/csv;charset=utf-8'));
-    }
-    box.append(expRow);
-  }
 }
 
 function renderNoteList(container) {
@@ -232,14 +271,22 @@ export async function openFolder(name) {
 }
 
 export function showFolders() {
+  const topSel = $('top-folder');
+  if (topSel) {
+    topSel.textContent = '';
+    ['', ...(S.folders || [])].forEach((n) => {
+      const opt = document.createElement('option');
+      opt.value = n;
+      opt.textContent = n || 'Genel';
+      opt.selected = n === S.folder;
+      topSel.append(opt);
+    });
+    topSel.onchange = () => openFolder(topSel.value);
+  }
+
   const box = $('folders');
   if (!box) return;
   box.textContent = '';
-  const label = document.createElement('label');
-  const select = document.createElement('select');
-  ['', ...(S.folders || [])].forEach((n) => select.add(new Option(n || 'Genel', n, false, n === S.folder)));
-  select.onchange = () => openFolder(select.value);
-  label.append('Ders: ', select);
 
   const input = document.createElement('input');
   input.placeholder = 'Yeni ders adı';
@@ -247,7 +294,7 @@ export function showFolders() {
   input.setAttribute('aria-label', input.placeholder);
 
   const add = document.createElement('button');
-  add.textContent = 'Ders ekle';
+  add.textContent = '+ Ekle';
   add.className = 'main';
   add.type = 'button';
   add.onclick = async () => {
@@ -258,9 +305,58 @@ export function showFolders() {
       S.folders = [...S.folders, name];
       await kvSet('folders', S.folders);
     }
+    input.value = '';
     openFolder(name);
   };
-  box.append(label, document.createElement('br'), input, add);
+  box.append(input, add);
+}
+
+// === Settings Slide-Over Drawer ===
+let settingsPrevFocus = null;
+
+function syncAiDot() {
+  const dot = $('ai-dot');
+  if (!dot) return;
+  const ready = Boolean(getGeminiKey() || typeof window.claude?.use === 'function');
+  dot.classList.toggle('ok', ready);
+  if (isLocalHost() && !ready) {
+    checkLocalProxy().then((p) => {
+      if (p?.active && p?.hasEnvKey) dot.classList.add('ok');
+    });
+  }
+}
+
+export function openSettingsDrawer(sectionId = '') {
+  const dlg = $('settings-drawer');
+  if (!dlg) return;
+  settingsPrevFocus = document.activeElement;
+  dlg.hidden = false;
+  if (sectionId && $(sectionId) && 'open' in $(sectionId)) {
+    $(sectionId).open = true;
+  }
+  refreshDiagnostics();
+  syncAiDot();
+  $('settings-close')?.focus();
+}
+
+export function closeSettingsDrawer() {
+  const dlg = $('settings-drawer');
+  if (!dlg || dlg.hidden) return;
+  dlg.hidden = true;
+  if (settingsPrevFocus?.focus) {
+    try { settingsPrevFocus.focus(); } catch {}
+  }
+  settingsPrevFocus = null;
+}
+
+export function initSettingsDrawer() {
+  const openBtn = $('settings-open');
+  const closeBtn = $('settings-close');
+  const dlg = $('settings-drawer');
+  if (openBtn) openBtn.onclick = () => openSettingsDrawer('');
+  if (closeBtn) closeBtn.onclick = closeSettingsDrawer;
+  if (dlg) dlg.onclick = (e) => { if (e.target === dlg) closeSettingsDrawer(); };
+  syncAiDot();
 }
 
 // === AI Panel ===
@@ -292,6 +388,7 @@ export function initAIPanel() {
       catch { gtell('Anahtar yalnızca bu sayfa açıkken geçerli.'); }
     }
     resetAI();
+    syncAiDot();
     refreshDiagnostics();
   };
   $('gtest').onclick = async () => {
@@ -320,11 +417,13 @@ export function initAIPanel() {
     $('gkey').value = '';
     resetAI();
     gtell('Gemini API anahtarı silindi.');
+    syncAiDot();
     refreshDiagnostics();
   };
   $('gmodel').onchange = () => {
     try { localStorage.setItem(GMODEL_STORAGE, getGeminiModel()); } catch {}
     resetAI();
+    syncAiDot();
     refreshDiagnostics();
   };
   $('gkey').oninput = () => { resetAI(); };
