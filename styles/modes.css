@@ -67,6 +67,10 @@ button.fork.risk, button.fork.risk:hover:enabled {
 .hp i { display: block; height: 100%; background: var(--bad); transition: width .4s; }
 .hp.shield { height: 10px; }
 .hp.shield i { background: var(--shield); }
+.hp.combo-bar { height: 8px; margin: 4px 0 8px; }
+.hp.combo-bar i { background: linear-gradient(90deg, #ff922b, #ffe066); transition: width .18s linear; }
+.topic-row { margin: 6px 0; }
+.topic-row .hp { margin: 2px 0 6px; height: 10px; }
 .mon-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .9rem; }
 .telegraph {
   margin: 6px 0;
@@ -117,6 +121,12 @@ p.crit-msg { background: var(--hi); color: #1d2f6f; border-radius: 10px; padding
   border-radius: 10px;
   font-size: .78rem;
   background: var(--card);
+}
+.leitner div.cur {
+  background: var(--hi);
+  color: #1d2f6f;
+  border-color: #1d2f6f;
+  font-weight: 800;
 }
 .conf-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
 .conf-row button {
@@ -224,3 +234,5 @@ button.flip, button.flip:hover:enabled { border: 0; padding: 0; margin: 14px 0; 
 :root[data-calm] .stat-box,
 :root[data-calm] button.due,
 :root[data-calm] button.fork { border-color: var(--ink); }
+:root[data-calm] .hp.combo-bar i { background: var(--ink); }
+:root[data-calm] .leitner div.cur { border-width: 3px; border-color: var(--margin); }

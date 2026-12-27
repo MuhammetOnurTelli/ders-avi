@@ -38,7 +38,9 @@ export function pick(title, options) {
   $('game').textContent = '';
   el('h2', title);
   options.forEach(([name, go]) => el('button', name).onclick = go);
-  el('button', 'Menüye dön', 'main').onclick = menu;
+  const back = el('button', 'Menüye dön', 'main');
+  back.dataset.back = '1';
+  back.onclick = menu;
 }
 
 export function finish(title, info) {
@@ -46,7 +48,9 @@ export function finish(title, info) {
   $('game').textContent = '';
   el('h2', title);
   el('p', info);
-  el('button', 'Oyun seç', 'main').onclick = menu;
+  const back = el('button', 'Oyun seç', 'main');
+  back.dataset.back = '1';
+  back.onclick = menu;
 }
 
 export function reloadPart(n) {
@@ -134,10 +138,11 @@ export function menu() {
           ])
         );
       }
-      item('Yıldırım turu', () =>
+      item('Yıldırım turu v2', () =>
         pick('Yıldırım turunu seç', [
-          ['Klasik: 60 saniye', () => blitz(false)],
-          ['Tek hata: ilk yanlışta biter', () => blitz(true)]
+          ['Klasik: 60 saniye + kombo sayacı', () => blitz('classic')],
+          ['Tek hata: ilk yanlışta biter', () => blitz('sudden')],
+          ['Sadece zorlandıklarım', () => blitz('hard')]
         ])
       );
       item('Açık uçlu soru', written);
@@ -187,6 +192,8 @@ const ARCHETYPES = {
 let monType = 'octopus';
 let monShield = 0;
 let monShieldMax = 0;
+let monHp = 0;
+let monHpMax = 0;
 let fightTopics = {};
 let fightOk = 0;
 let fightTotal = 0;
@@ -213,10 +220,25 @@ const battleState = () => 'Can: ' + '♥'.repeat(Math.max(0, S.lives)) + ' · Pu
 
 function react(cls) {
   $('game').querySelector('.mon')?.classList.add(cls);
-  const f = $('game').querySelector('.hp:not(.shield) i');
-  if (f) f.style.width = (S.total > 0 ? Math.max(0, 100 * (S.total - S.done) / S.total) : 0) + '%';
+  const f = $('game').querySelector('.hp:not(.shield):not(.combo-bar) i');
+  if (f) f.style.width = (monHpMax > 0 ? Math.max(0, 100 * monHp / monHpMax) : 0) + '%';
   const sf = $('game').querySelector('.hp.shield i');
   if (sf && monShieldMax > 0) sf.style.width = Math.max(0, 100 * monShield / monShieldMax) + '%';
+}
+
+function renderTopicBars(topicsObj) {
+  const entries = Object.entries(topicsObj || {});
+  if (!entries.length) return;
+  el('h3', 'Konu bazlı isabet');
+  entries.sort((a, b) => a[1][0] / Math.max(1, a[1][1]) - b[1][0] / Math.max(1, b[1][1])).forEach(([topic, [ok, n]]) => {
+    const ratio = Math.min(1, Math.max(0, ok / Math.max(1, n)));
+    const row = el('div', '', 'topic-row');
+    el('span', `${topic}: %${Math.round(ratio * 100)} (${ok}/${n})`, 'hint', row);
+    const bar = el('div', '', 'hp', row);
+    const fill = document.createElement('i');
+    fill.style.cssText = 'width:' + (ratio * 100) + '%;background:var(--' + (ratio < 0.6 ? 'bad' : 'ok') + ')';
+    bar.append(fill);
+  });
 }
 
 function typeLabel(t) {
@@ -229,12 +251,12 @@ function typeLabel(t) {
 function hudBattle() {
   $('game').textContent = '';
   const arch = ARCHETYPES[monType] || ARCHETYPES.octopus;
-  const dead = S.done === S.total;
-  const phase2 = arch.hasPhase2 && !dead && S.total > 0 && S.done >= Math.ceil(S.total / 2);
+  const dead = S.done >= S.total && S.total > 0;
+  const phase2 = arch.hasPhase2 && !dead && monShield === 0 && monHpMax > 0 && monHp <= Math.ceil(monHpMax / 2);
 
   const head = el('div', '', 'mon-head');
   el('strong', arch.name + (phase2 ? ' · FAZ 2!' : ''), '', head);
-  el('span', monShieldMax > 0 ? 'Kalkan: ' + monShield + '/' + monShieldMax : '', '', head);
+  el('span', monShieldMax > 0 ? 'Kalkan: ' + monShield + '/' + monShieldMax : 'Canavar HP: ' + monHp + '/' + monHpMax, '', head);
 
   const box = el('div', '', 'mon' + (phase2 ? ' phase2' : ''));
   box.innerHTML = monsterSvg(dead, arch, phase2);
@@ -247,7 +269,7 @@ function hudBattle() {
   }
   const bar = el('div', '', 'hp');
   const fill = document.createElement('i');
-  fill.style.width = (S.total > 0 ? Math.max(0, 100 * (S.total - S.done) / S.total) : 0) + '%';
+  fill.style.width = (monHpMax > 0 ? Math.max(0, 100 * monHp / monHpMax) : 0) + '%';
   bar.append(fill);
 
   el('p', battleState());
@@ -267,16 +289,11 @@ export function round(list, hp = 3, xpx = 1, name = '', archetype = 'octopus') {
     $('game').textContent = '';
     el('h2', 'Çözülecek geçerli soru bulunamadı');
     el('p', 'Önce bir not yükle ya da başka bir bölüm seç.');
-    el('button', 'Geri', 'main').onclick = menu;
+    const back = el('button', 'Geri', 'main');
+    back.dataset.back = '1';
+    back.onclick = menu;
     return;
   }
-  monType = ARCHETYPES[archetype] ? archetype : 'octopus';
-  monShieldMax = ARCHETYPES[monType].shieldMax;
-  monShield = monShieldMax;
-  fightTopics = {};
-  fightOk = 0;
-  fightTotal = 0;
-
   S.focusName = name;
   S.mult = xpx;
   S.jokers = { hint: 1, skip: 1 };
@@ -291,6 +308,15 @@ export function round(list, hp = 3, xpx = 1, name = '', archetype = 'octopus') {
   S.done = 0;
   S.score = 0;
   S.lives = Math.max(1, hp);
+
+  monType = ARCHETYPES[archetype] ? archetype : 'octopus';
+  monShieldMax = Math.max(0, Math.min(ARCHETYPES[monType].shieldMax, S.total - 1));
+  monShield = monShieldMax;
+  monHpMax = Math.max(1, S.total - monShieldMax);
+  monHp = monHpMax;
+  fightTopics = {};
+  fightOk = 0;
+  fightTotal = 0;
   ask();
 }
 
@@ -306,6 +332,7 @@ function ask() {
   hudBattle();
   if (S.lives > 0 && S.queue.length) {
     const back = el('button', 'Menüye dön', 'small corner');
+    back.dataset.back = '1';
     back.onclick = menu;
     $('game').prepend(back);
   }
@@ -315,13 +342,7 @@ function ask() {
     logSession({ mode: 'battle:' + monType, ok: fightOk, total: Math.max(1, fightTotal), score: S.score, xp: Math.round(fightOk * 50 * S.mult), topics: fightTopics });
     el('h2', S.lives > 0 ? 'Canavarı yendin!' : 'Bu sefer canavar kazandı.');
     el('p', 'Puan: ' + S.score + ' · En uzun seri: ' + S.best);
-    if (Object.keys(fightTopics).length) {
-      el('h3', 'Konu bazlı isabet');
-      Object.entries(fightTopics).forEach(([topic, [ok, n]]) => {
-        const pct = Math.round((100 * ok) / Math.max(1, n));
-        el('p', `${topic}: %${pct} (${ok}/${n})`, 'hint');
-      });
-    }
+    renderTopicBars(fightTopics);
     if (S.missed.size) {
       el('h2', 'Kaçırdıkların');
       S.missed.forEach((q) => el('p', q.q + ' → ' + q.o[q.a]));
@@ -329,7 +350,9 @@ function ask() {
       const w = weakSpot();
       if (w) el('button', w.label, 'main').onclick = () => round(w.list, 3, 1, w.topic, 'golem');
     }
-    el('button', 'Oyun seç', 'main').onclick = menu;
+    const back = el('button', 'Oyun seç', 'main');
+    back.dataset.back = '1';
+    back.onclick = menu;
     return;
   }
 
@@ -342,7 +365,7 @@ function ask() {
   el('h2', s.q);
   const right = s.o[s.a];
   const extra = [];
-  const status = $('game').querySelector('.hp:not(.shield) + p');
+  const status = $('game').querySelector('.hp:not(.shield):not(.combo-bar) + p');
 
   const resolveAnswer = (ok, chosenBtn) => {
     extra.forEach((x) => x.remove());
@@ -350,6 +373,7 @@ function ask() {
     recordFightTopic(s, ok);
     const crit = ok && (S.combo + 1) % 3 === 0;
     if (ok) {
+      S.done++;
       S.combo++;
       S.best = Math.max(S.best, S.combo);
       const xm = streakMult(S.combo);
@@ -362,7 +386,7 @@ function ask() {
         react('hit');
         hitMsg = monShield > 0 ? 'Kalkana isabet! ' : '🛡️ Kalkan kırıldı! ';
       } else {
-        S.done++;
+        monHp = Math.max(0, monHp - 1);
         S.score += Math.round((100 + 20 * (S.combo - 1)) * xm);
         addXP(Math.round(50 * S.mult * xm));
         playSound(crit ? 'crit' : 'hit');
@@ -389,6 +413,7 @@ function ask() {
       fb.setAttribute('aria-live', 'polite');
     }
     const next = el('button', 'Devam et', 'main');
+    next.dataset.next = '1';
     next.onclick = ask;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -469,7 +494,9 @@ export function exam(seconds = 600) {
   pFill.style.cssText = 'width:0%;background:var(--shield)';
   prog.append(pFill);
   const body = el('div', '');
-  el('button', 'Sınavı iptal et', 'small').onclick = menu;
+  const cancelBtn = el('button', 'Sınavı iptal et', 'small');
+  cancelBtn.dataset.back = '1';
+  cancelBtn.onclick = menu;
 
   if (seconds > 0) {
     setSafeInterval(() => {
@@ -485,7 +512,11 @@ export function exam(seconds = 600) {
     const okCount = answers.filter((a) => a.ok).length;
     const totalQ = Math.max(1, deck.length);
     const pct = Math.round((100 * okCount) / totalQ);
-    const weakItems = answers.filter((a) => !a.ok || a.conf !== 'sure').map((a) => a.q);
+    const unanswered = deck.slice(idx);
+    const weakItems = [
+      ...answers.filter((a) => !a.ok || a.conf !== 'sure').map((a) => a.q),
+      ...unanswered
+    ];
     saveWeakPack(weakItems);
     const topics = {};
     answers.forEach((a) => {
@@ -499,6 +530,7 @@ export function exam(seconds = 600) {
     playSound(pct >= 70 ? 'victory' : 'miss');
 
     el('h2', `Sınav Sonucu: %${pct} (${okCount}/${deck.length})`);
+    if (unanswered.length) el('p', `Süre dolduğu için ${unanswered.length} soru boş kaldı ve Zayıf Halka Paketine eklendi.`, 'hint');
     const confStats = { sure: [0, 0], unsure: [0, 0], blind: [0, 0] };
     answers.forEach((a) => { confStats[a.conf][1]++; if (a.ok) confStats[a.conf][0]++; });
     const g = el('div', '', 'stat-grid');
@@ -507,13 +539,16 @@ export function exam(seconds = 600) {
       el('strong', n ? `%${Math.round((100 * o) / n)}` : '-', '', box);
       el('span', `${label} (${o}/${n})`, 'hint', box);
     });
+    renderTopicBars(topics);
     if (weakItems.length) {
-      el('p', `Zayıf Halka Paketi oluşturuldu (${weakItems.length} soru: yanlışlar + düşük güven).`, 'crit-msg');
+      el('p', `Zayıf Halka Paketi oluşturuldu (${weakItems.length} soru: yanlışlar + düşük güven${unanswered.length ? ' + boşlar' : ''}).`, 'crit-msg');
       el('button', 'Zayıf Halka Paketini Şimdi Çöz', 'main').onclick = () => round(weakItems, 4, 1.5, 'Zayıf Halka', 'golem');
     } else {
       el('p', 'Harika! Tüm soruları yüksek güvenle doğru cevapladın.');
     }
-    el('button', 'Menüye dön', 'main').onclick = menu;
+    const back = el('button', 'Menüye dön', 'main');
+    back.dataset.back = '1';
+    back.onclick = menu;
   }
 
   function renderQ() {
@@ -537,11 +572,12 @@ export function exam(seconds = 600) {
       };
       return b;
     });
-    el('p', 'Bu cevaptan ne kadar eminsin?', 'hint', body);
+    el('p', 'Bu cevaptan ne kadar eminsin? (Kısayol: E / K / B)', 'hint', body);
     const cRow = el('div', '', 'conf-row', body);
-    const confOpts = [['sure', 'Emin'], ['unsure', 'Kararsız'], ['blind', 'Bilmiyorum']];
+    const confOpts = [['sure', 'Emin (E)'], ['unsure', 'Kararsız (K)'], ['blind', 'Bilmiyorum (B)']];
     const cBtns = confOpts.map(([id, label]) => {
       const cb = el('button', label, '', cRow);
+      cb.dataset.conf = id;
       cb.setAttribute('aria-pressed', id === conf);
       cb.onclick = () => {
         conf = id;
@@ -550,6 +586,7 @@ export function exam(seconds = 600) {
       return cb;
     });
     const nextBtn = el('button', idx + 1 === deck.length ? 'Sınavı Bitir' : 'Sonraki Soru', 'main', body);
+    nextBtn.dataset.next = '1';
     nextBtn.disabled = true;
     nextBtn.onclick = () => {
       const ok = picked === q.o[q.a];
@@ -621,6 +658,9 @@ export function adventure(route) {
   let target = null;
   let lost = false;
   let deck = mix(S.qs);
+  let advOk = 0;
+  let advTotal = 0;
+  const advTopics = {};
   const visited = new Set([pos.key]);
   const relics = { shield: 0, xp: 0, lens: 0 };
 
@@ -692,7 +732,9 @@ export function adventure(route) {
   paintRelics();
 
   const panel = el('div', '');
-  el('button', 'Menüye dön').onclick = menu;
+  const backBtn = el('button', 'Menüye dön');
+  backBtn.dataset.back = '1';
+  backBtn.onclick = menu;
   const add = (tag, text, cls) => { const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; panel.append(n); return n; };
   const later = (f) => setSafeTimeout(f, 800, panel);
 
@@ -700,14 +742,18 @@ export function adventure(route) {
   function offerRelic() {
     panel.textContent = '';
     add('h2', '🎁 Yol üstünde bir yadigâr buldun!');
+    let firstBtn = null;
     mix(RELICS).slice(0, 2).forEach((rel) => {
-      add('button', rel.name + ' — ' + rel.desc, 'fork').onclick = () => {
+      const b = add('button', rel.name + ' — ' + rel.desc, 'fork');
+      if (!firstBtn) firstBtn = b;
+      b.onclick = () => {
         if (rel.id === 'heal') hearts++;
         else relics[rel.id]++;
         paintRelics();
         choose();
       };
     });
+    firstBtn?.focus({ preventScroll: true });
   }
   function choose() {
     const options = levels[at + 1];
@@ -716,7 +762,13 @@ export function adventure(route) {
     if (options.length === 1) return go(options[0]);
     panel.textContent = '';
     add('h2', 'Yol ayrımı: hangisinden?');
-    options.forEach((n) => add('button', n.icon + ' ' + n.name + (n.risk ? ' (tehlikeli: 2 kat XP)' : ' (güvenli)'), n.risk ? 'fork risk' : 'fork').onclick = () => go(n));
+    let firstBtn = null;
+    options.forEach((n) => {
+      const b = add('button', n.icon + ' ' + n.name + (n.risk ? ' (tehlikeli: 2 kat XP)' : ' (güvenli)'), n.risk ? 'fork risk' : 'fork');
+      if (!firstBtn) firstBtn = b;
+      b.onclick = () => go(n);
+    });
+    firstBtn?.focus({ preventScroll: true });
     panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   function meet() {
@@ -744,6 +796,11 @@ export function adventure(route) {
         let text;
         let then;
         track(q, ok);
+        advTotal++;
+        const tk = q.t || 'Genel';
+        if (!advTopics[tk]) advTopics[tk] = [0, 0];
+        advTopics[tk][1]++;
+        if (ok) { advOk++; advTopics[tk][0]++; }
         if (ok) {
           forget(q);
           playSound('hit');
@@ -778,9 +835,11 @@ export function adventure(route) {
         const fb = add('p', text + ' ' + (q.e || ''));
         fb.setAttribute('aria-live', 'polite');
         const next = add('button', 'Devam et', 'main');
+        next.dataset.next = '1';
         next.onclick = () => {
           if (hearts > 0 && at < last) return then();
           panel.textContent = '';
+          logSession({ mode: 'adventure:' + R.id, ok: advOk, total: Math.max(1, advTotal), score: advOk * R.xp, xp: advOk * R.xp, topics: advTopics });
           if (hearts > 0) {
             party();
             saveBadge(R.id);
@@ -839,7 +898,9 @@ export async function conceptMap() {
     };
   });
   el('p', 'Gri: henüz görülmedi · Yeşil ✓: çalışıldı · Kırmızı !: zorlanıldı.', 'hint');
-  el('button', 'Oyun seç', 'main').onclick = menu;
+  const back = el('button', 'Oyun seç', 'main');
+  back.dataset.back = '1';
+  back.onclick = menu;
 }
 
 // === Flashcards v2 (Leitner 5-box bar + keyboard flip/rate + hard-only filter) ===
@@ -854,12 +915,12 @@ export async function cards(reverse = false, hardOnly = false) {
   const hard = new Set();
   const term = (c) => (reverse ? c[1] : c[0]);
 
-  function renderLeitner() {
+  function renderLeitner(activeBox) {
     const counts = [0, 0, 0, 0, 0];
     S.sr.forEach((x) => { const b = Math.min(4, Math.max(0, x.box || 0)); counts[b]++; });
     const bar = el('div', '', 'leitner');
     counts.forEach((n, i) => {
-      const box = el('div', '', '', bar);
+      const box = el('div', '', i === activeBox ? 'cur' : '', bar);
       el('strong', String(n), '', box);
       el('div', 'Kutu ' + (i + 1), 'hint', box);
     });
@@ -868,8 +929,10 @@ export async function cards(reverse = false, hardOnly = false) {
   (function show() {
     $('game').textContent = '';
     if (!deck.length) return finish('Kartlar bitti!', 'Hepsini öğrendin.');
-    renderLeitner();
-    el('p', `Kalan kart: ${deck.length} · Çevirmek için Boşluk/Enter · 1: Biliyorum · 2: Tekrar göster`, 'hint');
+    const curState = seenCache[term(deck[0])] || 0;
+    const activeBox = curState === 1 ? 2 : 0;
+    renderLeitner(activeBox);
+    el('p', `Kalan kart: ${deck.length} · Boşluk/Enter: Çevir · 1: Biliyorum · 2: Tekrar · Esc: Menü`, 'hint');
     const c = el('button', '', 'flip');
     c.dataset.flip = '1';
     const inner = document.createElement('span');
@@ -908,11 +971,14 @@ export async function cards(reverse = false, hardOnly = false) {
       playSound('miss');
       leave('again', () => { const t = term(deck[0]); hard.add(t); markSeen(t, 2); deck.push(deck.shift()); });
     };
-    el('button', 'Oyun seç').onclick = menu;
+    const back = el('button', 'Oyun seç');
+    back.dataset.back = '1';
+    back.onclick = menu;
+    c.focus({ preventScroll: true });
   })();
 }
 
-// === Match v2 (Combo timer + hard-only filter) ===
+// === Match v2 (Visible combo decay timer + hard-only filter + session log) ===
 export async function match(mode) {
   resetView();
   if (!S.pairs || S.pairs.length < 2) return menu();
@@ -925,23 +991,46 @@ export async function match(mode) {
   const info = el('p', 'Hata: 0 · Kombo: x1');
   info.setAttribute('role', 'status');
   info.setAttribute('aria-live', 'polite');
+  const comboBar = el('div', '', 'hp combo-bar');
+  const comboFill = document.createElement('i');
+  comboFill.style.width = '0%';
+  comboBar.append(comboFill);
   const grid = el('div', '', 'grid');
-  el('button', 'Menüye dön').onclick = menu;
+  const back = el('button', 'Menüye dön');
+  back.dataset.back = '1';
+  back.onclick = menu;
 
   let picked = null;
   let left = source.length;
+  let hits = 0;
   let wrong = 0;
   let busy = false;
   let time = 45;
   let combo = 0;
   let lastHit = 0;
+  const COMBO_MS = 6000;
   const hard = new Set();
+
+  setSafeInterval(() => {
+    if (combo <= 0) { comboFill.style.width = '0%'; return; }
+    const rem = COMBO_MS - (Date.now() - lastHit);
+    if (rem <= 0) {
+      combo = 0;
+      comboFill.style.width = '0%';
+      if (mode !== 'timed') info.textContent = 'Hata: ' + wrong + ' · Kombo: x1';
+    } else {
+      comboFill.style.width = Math.max(0, Math.min(100, (100 * rem) / COMBO_MS)) + '%';
+    }
+  }, 200, grid);
 
   if (mode === 'timed') {
     info.textContent = 'Süre 45 · Hata: 0';
     setSafeInterval(() => {
       info.textContent = 'Süre ' + --time + ' · Hata: ' + wrong + ' · Kombo: x' + streakMult(combo);
-      if (time <= 0) finish('Süre doldu!', left + ' çift kaldı.');
+      if (time <= 0) {
+        logSession({ mode: 'match:timed', ok: hits, total: Math.max(1, hits + wrong), score: hits * 40, xp: hits * 40 });
+        finish('Süre doldu!', left + ' çift kaldı.');
+      }
     }, 1000, info);
   }
 
@@ -963,18 +1052,25 @@ export async function match(mode) {
       picked.b.classList.remove('sel');
       if (picked.id === id) {
         [b, picked.b].forEach((x) => { x.disabled = true; x.className = 'ok'; });
+        hits++;
         const now = Date.now();
-        combo = now - lastHit < 6000 ? combo + 1 : 1;
+        combo = now - lastHit < COMBO_MS ? combo + 1 : 1;
         lastHit = now;
+        comboFill.style.width = '100%';
         const mult = streakMult(combo);
         addXP(Math.round(40 * mult));
         playSound(combo >= 3 ? 'crit' : 'hit');
         if (!hard.has(id)) markSeen(source[id][0], 1);
         if (mode !== 'timed') info.textContent = 'Hata: ' + wrong + ' · Kombo: x' + mult;
-        if (!--left) { party(); finish('Hepsi eşleşti!', 'Hata sayısı: ' + wrong); }
+        if (!--left) {
+          logSession({ mode: 'match:' + (mode || 'free'), ok: hits, total: Math.max(1, hits + wrong), score: hits * 40, xp: hits * 40 });
+          party();
+          finish('Hepsi eşleşti!', 'Hata sayısı: ' + wrong);
+        }
       } else {
         wrong++;
         combo = 0;
+        comboFill.style.width = '0%';
         playSound('miss');
         if (mode !== 'memory') [id, picked.id].forEach((i) => { hard.add(i); markSeen(source[i][0], 2); });
         if (mode !== 'timed') info.textContent = 'Hata: ' + wrong + ' · Kombo sıfırlandı.';
@@ -989,27 +1085,65 @@ export async function match(mode) {
   });
 }
 
-// === Blitz ===
-export function blitz(sudden = false) {
+// === Blitz v2 (Combo timer, multiplier, hard-only filter & session log) ===
+export function blitz(mode = 'classic') {
   resetView();
-  if (!S.qs?.length) return menu();
+  const sudden = mode === true || mode === 'sudden';
+  const modeName = mode === 'hard' ? 'hard' : sudden ? 'sudden' : 'classic';
+  const pool = modeName === 'hard'
+    ? [...new Map([...S.mistakes, ...(S.weakPack || [])].filter(validQuestion).map((q) => [qid(q), q])).values()]
+    : (S.qs || []).filter(validQuestion);
+  if (!pool.length) {
+    return finish(
+      modeName === 'hard' ? 'Zorlanılan soru yok!' : 'Soru bulunamadı',
+      modeName === 'hard' ? 'Önce bir test çözerek yanlış/düşük güvenli soru biriktir.' : 'Önce bir not yükle.'
+    );
+  }
   S.asked = new Set();
   let time = 60;
   let hit = 0;
   let miss = 0;
+  let combo = 0;
+  let lastHit = 0;
+  const COMBO_MS = 5000;
   let deck = [];
+  const topics = {};
   $('game').textContent = '';
-  const clock = el('h2', 'Süre 60');
+  const clock = el('h2', 'Süre 60 · Kombo: x1');
+  const comboBar = el('div', '', 'hp combo-bar');
+  const comboFill = document.createElement('i');
+  comboFill.style.width = '0%';
+  comboBar.append(comboFill);
   const box = el('div', '');
-  el('button', 'Menüye dön').onclick = menu;
+  const back = el('button', 'Menüye dön');
+  back.dataset.back = '1';
+  back.onclick = menu;
+
   setSafeInterval(() => {
-    clock.textContent = 'Süre ' + --time;
-    if (time <= 0) finish('Süre doldu!', 'Doğru: ' + hit + ' · Yanlış: ' + miss);
+    if (combo <= 0) { comboFill.style.width = '0%'; return; }
+    const rem = COMBO_MS - (Date.now() - lastHit);
+    if (rem <= 0) {
+      combo = 0;
+      comboFill.style.width = '0%';
+      clock.textContent = 'Süre ' + time + ' · Kombo: x1';
+    } else {
+      comboFill.style.width = Math.max(0, Math.min(100, (100 * rem) / COMBO_MS)) + '%';
+    }
+  }, 200, clock);
+
+  setSafeInterval(() => {
+    time--;
+    clock.textContent = 'Süre ' + Math.max(0, time) + ' · Kombo: x' + streakMult(combo);
+    if (time <= 5 && time > 0) playSound('tick');
+    if (time <= 0) {
+      logSession({ mode: 'blitz:' + modeName, ok: hit, total: Math.max(1, hit + miss), score: hit * 20, xp: hit * 20, topics });
+      finish('Süre doldu!', 'Doğru: ' + hit + ' · Yanlış: ' + miss);
+    }
   }, 1000, clock);
 
   (function next(last) {
     box.textContent = '';
-    if (!deck.length) deck = mix(S.qs);
+    if (!deck.length) deck = mix(pool);
     const s = deck.pop();
     const truth = Math.random() < 0.5;
     const shownOpt = truth ? s.o[s.a] : mix(s.o.filter((_, i) => i !== s.a))[0];
@@ -1025,9 +1159,33 @@ export function blitz(sudden = false) {
         if (time <= 0 || (last && Date.now() - at < 350)) return;
         const ok = v === truth;
         track(s, ok);
-        if (ok) { forget(s); hit++; addXP(20); playSound('hit'); }
-        else { remember(s); miss++; playSound('miss'); }
-        if (sudden && !ok) { logSession({ mode: 'blitz', ok: hit, total: Math.max(1, hit + miss), score: hit * 20, xp: hit * 20 }); return finish('Elendin!', 'Doğru serin: ' + hit); }
+        const tk = s.t || 'Genel';
+        if (!topics[tk]) topics[tk] = [0, 0];
+        topics[tk][1]++;
+        if (ok) {
+          forget(s);
+          hit++;
+          topics[tk][0]++;
+          const now = Date.now();
+          combo = now - lastHit < COMBO_MS ? combo + 1 : 1;
+          lastHit = now;
+          comboFill.style.width = '100%';
+          const xm = streakMult(combo);
+          addXP(Math.round(20 * xm));
+          playSound(combo >= 3 ? 'crit' : 'hit');
+          clock.textContent = 'Süre ' + time + ' · Kombo: x' + xm;
+        } else {
+          remember(s);
+          miss++;
+          combo = 0;
+          comboFill.style.width = '0%';
+          playSound('miss');
+          clock.textContent = 'Süre ' + time + ' · Kombo: x1';
+        }
+        if (sudden && !ok) {
+          logSession({ mode: 'blitz:sudden', ok: hit, total: Math.max(1, hit + miss), score: hit * 20, xp: hit * 20, topics });
+          return finish('Elendin!', 'Doğru serin: ' + hit);
+        }
         next(ok ? 'Bildin' : 'Cevap: ' + s.o[s.a]);
       };
     });
@@ -1085,7 +1243,9 @@ export function written() {
     }
   };
   el('button', 'Başka soru').onclick = written;
-  el('button', 'Menüye dön').onclick = menu;
+  const backW = el('button', 'Menüye dön');
+  backW.dataset.back = '1';
+  backW.onclick = menu;
 }
 
 export function teach(style) {
@@ -1103,7 +1263,9 @@ export function teach(style) {
     el('button', 'Oyun seç', 'main').onclick = menu;
     return;
   }
-  el('button', 'Oyun seç').onclick = menu;
+  const backT = el('button', 'Oyun seç');
+  backT.dataset.back = '1';
+  backT.onclick = menu;
   const log = el('div', '');
   log.setAttribute('aria-live', 'polite');
   const input = el('textarea', '');
@@ -1164,7 +1326,9 @@ export async function summary() {
   resetView();
   if (!S.cur) return menu();
   $('game').textContent = '';
-  el('button', 'Oyun seç', 'main').onclick = menu;
+  const backS = el('button', 'Oyun seç', 'main');
+  backS.dataset.back = '1';
+  backS.onclick = menu;
   const out = el('p', 'Özet hazırlanıyor…');
   out.setAttribute('role', 'status');
   out.setAttribute('aria-live', 'polite');
@@ -1221,5 +1385,7 @@ export function report() {
     bar.append(fill);
   });
   el('button', 'Ustalık Paneli', 'main').onclick = () => S.nav.dashboard();
-  el('button', 'Geri', 'main').onclick = menu;
+  const backR = el('button', 'Geri', 'main');
+  backR.dataset.back = '1';
+  backR.onclick = menu;
 }

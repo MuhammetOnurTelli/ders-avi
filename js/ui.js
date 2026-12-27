@@ -17,7 +17,7 @@ import { dueList, validStats, estimateRetention, getForgottenItems, resetSeenCac
 import { round, menu } from './games.js';
 import { playSound } from './audio.js';
 
-export const SW_CACHE_VERSION = 'ders-avi-v9';
+export const SW_CACHE_VERSION = 'ders-avi-v10';
 
 // === Library v2 ===
 export function showLib() {

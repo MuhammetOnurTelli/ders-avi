@@ -3,7 +3,7 @@
 import { S, $, say, registerNav } from './state.js';
 import { initDB } from './db.js';
 import { extractPdfText, getSample, aiErrorMsg, loadDeck } from './ai.js';
-import { menu, round, report, reloadPart } from './games.js';
+import { menu, round, report, reloadPart, exam } from './games.js';
 import { showLib, showFolders, openFolder, dashboard, initSprintTimer, initAIPanel, initDiagnostics, initBackupUI, refreshDiagnostics } from './ui.js';
 import { isMuted, setMuted, playSound } from './audio.js';
 
@@ -16,6 +16,7 @@ registerNav({
   round,
   report,
   dashboard,
+  exam,
   load: loadDeck
 });
 
@@ -131,12 +132,27 @@ function bindEvents() {
     $('go').disabled = $('file').disabled = false;
   };
 
-  // Global keyboard shortcuts: 1-4 answer/rate, Space/Enter flashcard flip
+  // Global keyboard shortcuts: 1-4 answers/ratings, Space/Enter flip/next, E/K/B confidence, Esc menu
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || $('game').hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.key === 'Escape') {
+      const back = $('game').querySelector('button[data-back="1"]:enabled');
+      if (back) { e.preventDefault(); back.click(); }
+      return;
+    }
+    const lower = e.key.toLowerCase();
+    if (lower === 'e' || lower === 'k' || lower === 'b') {
+      const confMap = { e: 'sure', k: 'unsure', b: 'blind' };
+      const cb = $('game').querySelector('button[data-conf="' + confMap[lower] + '"]:enabled');
+      if (cb) { e.preventDefault(); cb.click(); return; }
+    }
     if ((e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') {
       const flip = $('game').querySelector('button[data-flip="1"]');
       if (flip) { e.preventDefault(); flip.click(); return; }
+      if (e.key === 'Enter') {
+        const next = $('game').querySelector('button[data-next="1"]:enabled');
+        if (next) { e.preventDefault(); next.click(); return; }
+      }
     }
     $('game').querySelector('button[data-n="' + e.key + '"]:enabled')?.click();
   });
