@@ -13,10 +13,12 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 - `js/audio.js` — Web Audio API dokunsal ses efektleri (`data-calm` ve `prefers-reduced-motion` uyumlu)
 - `js/ai.js` — Düzen-duyarlı PDF çıkarıcı, sayfa aralığı seçimi, isteğe bağlı kanvas OCR (sayfa başına en-boy korumalı ve 8 sayfa sınırlı), Gemini/Claude istemcisi (geri çekilme/retry, `responseSchema`, JSON onarım + `salvage`), `resetAI()` ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `order`)
 - `js/games.js` — Canavar Savaşı v2 (kalkan, Faz 2, boss uyarısı, seri çarpanı), Sınav Simülasyonu + Zayıf Halka Paketi, Macera v2 (tooltip, sis, yadigâr, rozet), Bilgi Kartları v2 (Leitner 5 kutu), Eşleştirme v2, Yıldırım, Kavram Haritası, Açık Uçlu, Öğretmen, Özet ve Konu Raporu
-- `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma), Ustalık Paneli (ısı haritası + trend SVG), Sprint sayacı, Yapay Zekâ ayarları, Tanılama paneli ve Yedek v2 arayüzü
-- `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları ve Service Worker kaydı
-- `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, loopback `Host` kontrolü ve anahtar redaksiyonu)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v9`)
+- `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma), ders klasörleri, Yapay Zekâ ayarları ve Yedek v2 arayüzü
+- `js/analytics.js` — Konu Ustalık Paneli (KPI kartları, tıklanabilir ısı haritası, SVG ustalık çubukları, oturum trend grafiği, unutulma riski uyarıları), kalıcı Pomodoro/Sprint sayacı (`aria-live` destekli) ve Sistem tanılama paneli
+- `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`1–4`, `Space`/`Enter`, `E`/`K`/`B`, `Esc`) ve Service Worker kaydı
+- `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi, loopback `Host` kontrolü ve anahtar redaksiyonu)
+- `manifest.webmanifest` — PWA tanımı (`any` + `maskable` ikonlar, `orientation: any`, göreli `./` yolları)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v11`, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

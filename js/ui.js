@@ -1,23 +1,21 @@
 // UI v2:
 // - Library v2 (search, tags, pin/unpin, word count & reading time, JSON/MD/CSV export)
-// - Topic Mastery Dashboard (SVG heatmap/bars, session accuracy trend chart, retention, alerts)
-// - Study Sprint / Pomodoro HUD Timer (independent of game view resets)
-// - Backup v2 UI (integrity preview + Merge vs Overwrite)
-// - Diagnostics Panel (storage backend & estimate, SW/cache version, proxy/key status, v1 migrate)
+// - Folders management
+// - AI Settings Panel & Backup v2 UI (integrity preview + Merge vs Overwrite)
+// (Dashboard, Sprint Timer & Diagnostics live in js/analytics.js)
 
-import { S, $, say, el, resetView, validQuestion } from './state.js';
+import { S, $, say, el, resetView } from './state.js';
 import {
-  getBackend, getStorageEstimate, loadFolderState, updateNote, deleteNote, listNotes,
-  migrateFromV1, kvSet, currentStreak,
+  loadFolderState, updateNote, deleteNote, listNotes,
+  kvSet, currentStreak,
   exportBackupV2, inspectBackup, applyBackup,
   formatDeckJSON, formatDeckMarkdown, formatDeckCSV, triggerDownload
 } from './db.js';
-import { GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, resetAI, getGeminiKey, getGeminiModel, getKeySource, checkLocalProxy, isLocalHost, getSample, describeErr } from './ai.js';
-import { dueList, validStats, estimateRetention, getForgottenItems, resetSeenCache } from './sr.js';
-import { round, menu } from './games.js';
+import { GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, resetAI, getGeminiKey, getGeminiModel, checkLocalProxy, isLocalHost, getSample, describeErr } from './ai.js';
+import { dueList, validStats, resetSeenCache } from './sr.js';
+import { round } from './games.js';
+import { dashboard, refreshDiagnostics } from './analytics.js';
 import { playSound } from './audio.js';
-
-export const SW_CACHE_VERSION = 'ders-avi-v10';
 
 // === Library v2 ===
 export function showLib() {
@@ -258,164 +256,7 @@ export function showFolders() {
   box.append(label, document.createElement('br'), input, add);
 }
 
-// === Topic Mastery Dashboard (SVG heatmap/bars, trend chart, retention, alerts) ===
-export function dashboard() {
-  resetView();
-  $('game').hidden = false;
-  $('start').hidden = true;
-  $('game').textContent = '';
-  el('h2', 'Konu Ustalık Paneli');
-
-  const rows = validStats();
-  const srItems = S.sr.filter((x) => x && validQuestion(x.s));
-  const avgRetention = srItems.length
-    ? Math.round((100 * srItems.reduce((sum, it) => sum + estimateRetention(it), 0)) / srItems.length)
-    : 0;
-  const dueCount = dueList().length;
-  const forgotten = getForgottenItems(0.5);
-
-  const grid = el('div', '', 'stat-grid');
-  [
-    [String(srItems.length), 'Takip edilen soru'],
-    [avgRetention ? '%' + avgRetention : '-', 'Tahmini hatırlama'],
-    [String(dueCount), 'Bugün tekrar'],
-    [String(S.sessions.length), 'Oturum']
-  ].forEach(([val, lbl]) => {
-    const b = el('div', '', 'stat-box', grid);
-    el('strong', val, '', b);
-    el('span', lbl, 'hint', b);
-  });
-
-  if (forgotten.length) {
-    const alertBox = el('div', '', 'telegraph');
-    alertBox.textContent = `⚠️ Unutulma riski yüksek ${forgotten.length} kavram/soru var.`;
-    const btn = el('button', 'Hemen tekrar et', 'main');
-    btn.onclick = () => round(forgotten.map((x) => x.s), 4, 1, 'Hatırlatma', 'golem');
-  }
-
-  // SVG Heatmap by topic
-  el('h3', 'Konu ısı haritası');
-  if (!rows.length) {
-    el('p', 'Henüz konu verisi yok. Bir tur veya sınav çözerek başla.', 'hint');
-  } else {
-    const heat = el('div', '', 'heat-row');
-    [...rows].sort((a, b) => a[1] / a[2] - b[1] / b[2]).forEach(([topic, ok, n]) => {
-      const ratio = Math.min(1, Math.max(0, ok / n));
-      const hue = Math.round(ratio * 130);
-      const cell = el('div', '', 'heat-cell', heat);
-      cell.style.background = `hsl(${hue} 60% 34%)`;
-      cell.textContent = `${topic}\n%${Math.round(ratio * 100)} (${ok}/${n})`;
-      cell.style.whiteSpace = 'pre-line';
-    });
-  }
-
-  // Session Accuracy Trend SVG
-  el('h3', 'Oturum isabet trendi');
-  if (S.sessions.length < 2) {
-    el('p', 'Trend grafiği için en az 2 oturum tamamla.', 'hint');
-  } else {
-    const make = (tag, attrs, parent, text) => {
-      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
-      for (const k in attrs) n.setAttribute(k, attrs[k]);
-      if (text) n.textContent = text;
-      parent.append(n);
-      return n;
-    };
-    const recent = S.sessions.slice(-14);
-    const W = 360;
-    const H = 130;
-    const pad = 22;
-    const svg = make('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img', 'aria-label': 'Oturum isabet trend grafiği' }, $('game'));
-    make('rect', { x: 0, y: 0, width: W, height: H, rx: 10, fill: 'var(--card)', stroke: 'var(--ink)', 'stroke-width': 1.5 }, svg);
-    [0, 50, 100].forEach((pct) => {
-      const y = H - pad - ((H - 2 * pad) * pct) / 100;
-      make('line', { x1: pad, y1: y, x2: W - pad, y2: y, stroke: 'var(--rule)', 'stroke-width': 1 }, svg);
-      make('text', { x: 4, y: y + 4, 'font-size': 9, fill: 'currentColor' }, svg, pct + '%');
-    });
-    const pts = recent.map((s, i) => {
-      const x = pad + (i * (W - 2 * pad)) / Math.max(1, recent.length - 1);
-      const ratio = Math.min(1, Math.max(0, s.ok / Math.max(1, s.total)));
-      const y = H - pad - (H - 2 * pad) * ratio;
-      return [x, y, Math.round(ratio * 100)];
-    });
-    make('polyline', { fill: 'none', stroke: 'var(--ok)', 'stroke-width': 3, points: pts.map((p) => p[0] + ',' + p[1]).join(' ') }, svg);
-    pts.forEach(([x, y, pct]) => {
-      const c = make('circle', { cx: x, cy: y, r: 4, fill: pct >= 70 ? 'var(--ok)' : 'var(--bad)' }, svg);
-      make('title', {}, c, '%' + pct);
-    });
-  }
-
-  el('button', 'Geri', 'main').onclick = () => {
-    if (S.qs?.length) menu();
-    else { $('game').hidden = true; $('start').hidden = false; showLib(); }
-  };
-}
-
-// === Study Sprint / Pomodoro HUD (independent of game view reset) ===
-export function initSprintTimer() {
-  const pill = $('sprint-pill');
-  const cfg = $('sprint-cfg');
-  if (!pill) return;
-  let running = false;
-  let isBreak = false;
-  let workMin = 25;
-  let breakMin = 5;
-  let leftSec = workMin * 60;
-  let iv = 0;
-
-  const fmt = (s) => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-  const paint = () => {
-    pill.className = 'sprint-pill ' + (running ? (isBreak ? 'break' : 'work') : '');
-    const lbl = $('sprint-time');
-    if (lbl) lbl.textContent = (isBreak ? 'Mola ' : '') + fmt(Math.max(0, leftSec));
-    const toggle = $('sprint-toggle');
-    if (toggle) toggle.textContent = running ? '⏸' : '▶';
-  };
-  const stop = () => { clearInterval(iv); iv = 0; running = false; paint(); };
-  const start = () => {
-    if (running) return;
-    running = true;
-    paint();
-    iv = setInterval(() => {
-      leftSec--;
-      if (leftSec <= 0) {
-        playSound('levelUp');
-        isBreak = !isBreak;
-        leftSec = (isBreak ? breakMin : workMin) * 60;
-        const status = $('msg');
-        if (status && !$('start').hidden) status.textContent = isBreak ? 'Sprint bitti! Mola zamanı.' : 'Mola bitti! Yeni sprint başladı.';
-      }
-      paint();
-    }, 1000);
-  };
-
-  $('sprint-toggle').onclick = () => (running ? stop() : start());
-  $('sprint-reset').onclick = () => { stop(); isBreak = false; leftSec = workMin * 60; paint(); };
-  $('sprint-open').onclick = () => { cfg.hidden = !cfg.hidden; };
-  $('sprint-apply').onclick = () => {
-    const w = Math.max(1, Math.min(120, Number($('sp-work').value) || 25));
-    const b = Math.max(1, Math.min(60, Number($('sp-break').value) || 5));
-    workMin = w;
-    breakMin = b;
-    stop();
-    isBreak = false;
-    leftSec = workMin * 60;
-    cfg.hidden = true;
-    paint();
-  };
-  pill.querySelectorAll?.('[data-preset]').forEach(() => {});
-  cfg.querySelectorAll('[data-preset]').forEach((btn) => {
-    btn.onclick = () => {
-      const [w, b] = btn.dataset.preset.split('/').map(Number);
-      $('sp-work').value = w;
-      $('sp-break').value = b;
-      $('sprint-apply').click();
-    };
-  });
-  paint();
-}
-
-// === AI Panel & Diagnostics ===
+// === AI Panel ===
 export function initAIPanel() {
   if (!$('gkey')) return;
   const gtell = (t) => { if ($('gmsg')) $('gmsg').textContent = t; };
@@ -488,44 +329,6 @@ export function initAIPanel() {
       refreshDiagnostics();
     });
   }
-}
-
-export async function refreshDiagnostics() {
-  const grid = $('diag-grid');
-  if (!grid) return;
-  const est = await getStorageEstimate();
-  const usageStr = est ? `${(est.usage / 1024).toFixed(1)} KB / ${(est.quota / (1024 * 1024)).toFixed(0)} MB` : 'Ölçülemedi';
-  const proxyInfo = isLocalHost() ? (await checkLocalProxy())?.active ? 'Aktif (127.0.0.1)' : 'Kapalı' : 'Statik barındırma';
-  const srcMap = { claude: 'Claude ortamı', localStorage: 'Tarayıcı (kayıtlı)', sessionStorage: 'Oturum', memory: 'Bellek', env: '.env (sunucu)', none: 'Yok' };
-  let cacheKeys = SW_CACHE_VERSION;
-  try { if (typeof caches !== 'undefined') cacheKeys = (await caches.keys()).join(', ') || SW_CACHE_VERSION; } catch {}
-
-  grid.textContent = '';
-  [
-    ['Depolama', getBackend()],
-    ['Kullanım', usageStr],
-    ['Önbellek', cacheKeys],
-    ['Yerel Proxy', proxyInfo],
-    ['Anahtar Kaynağı', srcMap[getKeySource()] || 'Yok'],
-    ['Aktif Model', getGeminiModel()]
-  ].forEach(([lbl, val]) => {
-    const it = el('div', '', 'diag-item', grid);
-    el('div', lbl, 'hint', it);
-    el('strong', val, '', it);
-  });
-}
-
-export function initDiagnostics() {
-  $('diag-refresh').onclick = refreshDiagnostics;
-  $('diag-migrate').onclick = async () => {
-    const n = await migrateFromV1(true);
-    await loadFolderState(S.folder);
-    showLib();
-    showFolders();
-    $('dmsg').textContent = n ? `${n} eski (v1) kayıt aktarıldı.` : 'Aktarılacak yeni v1 kayıt bulunamadı.';
-    refreshDiagnostics();
-  };
-  $('diag-box').ontoggle = () => { if ($('diag-box').open) refreshDiagnostics(); };
 }
 
 // === Backup v2 UI ===

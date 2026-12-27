@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ders-avi-v10';
+const CACHE_NAME = 'ders-avi-v11';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const PRECACHE_URLS = [
   './js/ai.js',
   './js/games.js',
   './js/ui.js',
+  './js/analytics.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

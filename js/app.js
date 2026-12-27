@@ -4,7 +4,8 @@ import { S, $, say, registerNav } from './state.js';
 import { initDB } from './db.js';
 import { extractPdfText, getSample, aiErrorMsg, loadDeck } from './ai.js';
 import { menu, round, report, reloadPart, exam } from './games.js';
-import { showLib, showFolders, openFolder, dashboard, initSprintTimer, initAIPanel, initDiagnostics, initBackupUI, refreshDiagnostics } from './ui.js';
+import { showLib, showFolders, openFolder, initAIPanel, initBackupUI } from './ui.js';
+import { dashboard, initSprintTimer, initDiagnostics, refreshDiagnostics } from './analytics.js';
 import { isMuted, setMuted, playSound } from './audio.js';
 
 // Register cross-module navigation callbacks

@@ -171,7 +171,7 @@ button.flip, button.flip:hover:enabled { border: 0; padding: 0; margin: 14px 0; 
 /* === Dashboard & Analytics === */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
   gap: 8px;
   margin: 10px 0;
 }
@@ -184,14 +184,34 @@ button.flip, button.flip:hover:enabled { border: 0; padding: 0; margin: 14px 0; 
 }
 .stat-box strong { display: block; font-size: 1.35rem; line-height: 1.2; }
 .heat-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.heat-cell {
-  flex: 1 1 100px;
+.heat-cell,
+button.heat-cell {
+  display: block;
+  width: auto;
+  flex: 1 1 115px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 2px solid #0002;
+  border: 2px solid #0003;
   color: #fff;
+  text-align: left;
+  white-space: pre-line;
   font-size: .85rem;
   line-height: 1.25;
+  font-weight: 800;
+}
+button.heat-cell:hover:enabled { filter: brightness(1.08); background-image: none; }
+.session-list { display: grid; gap: 6px; margin: 8px 0; }
+.session-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 2px solid color-mix(in srgb, var(--ink) 35%, var(--rule));
+  border-radius: 10px;
+  background: var(--card);
+  font-size: .88rem;
 }
 .conf { position: fixed; top: -12px; width: 9px; height: 14px; pointer-events: none; animation: fall 2.2s linear forwards; z-index: 20; }
 
@@ -233,6 +253,9 @@ button.flip, button.flip:hover:enabled { border: 0; padding: 0; margin: 14px 0; 
 :root[data-calm] .top,
 :root[data-calm] .stat-box,
 :root[data-calm] button.due,
+:root[data-calm] button.heat-cell,
+:root[data-calm] .session-row,
 :root[data-calm] button.fork { border-color: var(--ink); }
+:root[data-calm] .telegraph { background: var(--card); color: var(--ink); border-color: var(--margin); }
 :root[data-calm] .hp.combo-bar i { background: var(--ink); }
 :root[data-calm] .leitner div.cur { border-width: 3px; border-color: var(--margin); }

@@ -20,7 +20,7 @@
   <h1>Ders Avı</h1>
   <div class="bar-actions">
     <div id="sprint-pill" class="sprint-pill" aria-label="Çalışma sprint sayacı">
-      <button id="sprint-open" type="button" title="Sprint ayarları" aria-label="Sprint ayarları">⏱</button>
+      <button id="sprint-open" type="button" title="Sprint ayarları" aria-label="Sprint ayarları" aria-expanded="false">⏱</button>
       <span id="sprint-time">25:00</span>
       <button id="sprint-toggle" type="button" aria-label="Sprint başlat veya duraklat">▶</button>
       <button id="sprint-reset" type="button" aria-label="Sprint sıfırla">↺</button>
@@ -38,6 +38,7 @@
   <label>Mola <input id="sp-break" type="number" min="1" max="60" value="5"> dk</label>
   <button id="sprint-apply" class="main" type="button">Uygula</button>
 </div>
+<p id="sprint-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 
 <section id="start">
   <p>Ders notunu ver, oyunlu çalışma destesine dönüşsün. Her doğru cevap canavara bir darbe.</p>
@@ -49,7 +50,7 @@
   <h2>2. Notunu ekle</h2>
   <p><label>PDF, TXT, MD ya da not fotoğrafı seç: <input type="file" id="file" accept=".pdf,.txt,.md,image/jpeg,image/png,image/webp" multiple></label></p>
   <div class="row">
-    <label class="hint">PDF sayfa aralığı: <input type="text" id="pdf-range" placeholder="ör. 1-5, 8 (tümü için boş)" style="width:190px"></label>
+    <label class="hint">PDF sayfa aralığı: <input type="text" id="pdf-range" class="range-input" placeholder="ör. 1-5, 8 (tümü için boş)"></label>
     <label class="hint"><input type="checkbox" id="pdf-ocr" style="width:auto;vertical-align:middle"> Taranmış PDF için OCR dene</label>
   </div>
   <textarea id="text" aria-label="Ders notu" placeholder="…ya da notunu buraya yapıştır"></textarea>
@@ -79,6 +80,7 @@
     <div id="diag-grid" class="diag-grid"></div>
     <div class="row">
       <button class="small" id="diag-refresh" type="button">Yenile</button>
+      <button class="small" id="diag-sw-update" type="button">Önbelleği yenile</button>
       <button class="small" id="diag-migrate" type="button">Eski (v1) verileri aktar</button>
     </div>
     <p id="dmsg" role="status" aria-live="polite" aria-atomic="true" class="hint"></p>

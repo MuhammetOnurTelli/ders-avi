@@ -24,6 +24,7 @@ const STATIC_FILES = {
   '/js/ai.js': { file: path.join('js', 'ai.js'), type: 'application/javascript; charset=utf-8' },
   '/js/games.js': { file: path.join('js', 'games.js'), type: 'application/javascript; charset=utf-8' },
   '/js/ui.js': { file: path.join('js', 'ui.js'), type: 'application/javascript; charset=utf-8' },
+  '/js/analytics.js': { file: path.join('js', 'analytics.js'), type: 'application/javascript; charset=utf-8' },
   '/manifest.webmanifest': { file: 'manifest.webmanifest', type: 'application/manifest+json; charset=utf-8' },
   '/sw.js': { file: 'sw.js', type: 'application/javascript; charset=utf-8' },
   '/icon-192.png': { file: 'icon-192.png', type: 'image/png' },
