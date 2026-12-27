@@ -1,7 +1,7 @@
 // Main entry point for Ders Avı v2 ES-module PWA
 
 import { S, $, el, say, registerNav, resetView } from './state.js';
-import { initDB, currentStreak, saveDocument } from './db.js';
+import { initDB, currentStreak, saveDocument, getStorageEstimate } from './db.js';
 import {
   extractPdfText, getSample, aiErrorMsg, loadDeck, resumeIncompleteBank,
   splitNote, COVERAGE_PRESETS, rebuildCoursePool, indexDocument, indexCourseDocuments, setGenProgress
@@ -370,13 +370,22 @@ function bindEvents() {
     showLib();
     refreshDiagnostics();
 
+    let quotaWarn = '';
+    try {
+      const est = await getStorageEstimate();
+      if (est?.quota > 0 && est.usage / est.quota >= 0.8) {
+        const pct = Math.round((est.usage / est.quota) * 100);
+        quotaWarn = ` ⚠️ Tarayıcı depolama kotası %${pct} doldu — gereksiz PDF’leri silebilir veya .dersavi.json yedeği alabilirsin.`;
+      }
+    } catch {}
+
     say(
       `${n} doküman "${S.folder || 'Genel'}" kütüphanesine kaydedildi` +
       (dups ? ` (${dups} zaten mevcuttu)` : '') + '.' +
       (pdfPagesTotal ? ` (${pdfPagesTotal} PDF sayfası işlendi` + (strippedTotal ? `, ${strippedTotal} tekrarlı üst/alt bilgi temizlendi` : '') + '.)' : '') +
       (ocrTotal ? ` (${ocrTotal} taranmış sayfa OCR ile okundu.)` : '') +
       (bad.length ? ' Okunamayan: ' + bad.join(', ') + ' (taranmış PDF ise OCR kutusunu işaretle)' : '') +
-      noteErr
+      noteErr + quotaWarn
     );
     const pendingCount = (S.lib || []).filter((d) => d.status !== 'indexed').length;
     if (pendingCount > 0 && $('msg')) {

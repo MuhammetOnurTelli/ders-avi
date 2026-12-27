@@ -385,9 +385,12 @@ export function renderOptionBreakdown({
   parent = $('game'),
   autoOpen = false,
   showStudyActions = true,
-  compact = false
+  compact = false,
+  hideLegacyAi = false
 } = {}) {
   if (!q || !validQuestion(q) || !parent) return null;
+  const hasOe = Array.isArray(q.oe) && q.oe.some((x) => String(x || '').trim());
+  if (!hasOe && hideLegacyAi && !showStudyActions) return null;
   const wrap = el('div', '', 'oe-wrap' + (compact ? ' compact' : ''), parent);
   const items = Array.isArray(pairedOpts) && pairedOpts.length
     ? pairedOpts.map((p) => ({
@@ -434,7 +437,7 @@ export function renderOptionBreakdown({
         const latestExp = Array.isArray(q.oe) ? String(q.oe[it.origIdx] ?? '').trim() : it.exp;
         renderRich(expEl, latestExp || (it.isRight ? (q.e || 'Doğru seçenek.') : 'Bu seçenek doğru değil.'));
       });
-    } else {
+    } else if (!hideLegacyAi) {
       if (q.e) {
         const mainNote = el('p', '', 'hint', panel);
         renderRich(mainNote, q.e);
@@ -534,6 +537,124 @@ export function renderOptionBreakdown({
   if (isOpen) paintPanel();
   syncToggle();
   return wrap;
+}
+
+export function renderAnswerExplainBox({
+  q,
+  pairedOpts = null,
+  pickedText = null,
+  ok = false,
+  verdictNote = '',
+  parent = $('game'),
+  showStudyActions = true
+} = {}) {
+  if (!q || !validQuestion(q) || !parent) return null;
+  const items = Array.isArray(pairedOpts) && pairedOpts.length
+    ? pairedOpts.map((p) => ({
+        text: p.text,
+        exp: Array.isArray(q.oe) ? String(q.oe[p.origIdx] ?? p.exp ?? '').trim() : String(p.exp || ''),
+        isRight: Boolean(p.isRight),
+        origIdx: p.origIdx
+      }))
+    : q.o.map((text, i) => ({
+        text: String(text),
+        exp: Array.isArray(q.oe) ? String(q.oe[i] ?? '').trim() : '',
+        isRight: i === q.a,
+        origIdx: i
+      }));
+
+  const box = el('div', '', 'answer-explain-box ' + (ok ? 'is-ok' : 'is-bad'), parent);
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-live', 'polite');
+  box.setAttribute('aria-label', ok ? 'Doğru cevap açıklaması' : 'Yanlış cevap açıklaması');
+
+  const paintBox = () => {
+    box.textContent = '';
+    const hasOe = Array.isArray(q.oe) && q.oe.some((x) => String(x || '').trim());
+    const pickedItem = pickedText !== null ? items.find((it) => it.text === String(pickedText)) : null;
+    const rightItem = items.find((it) => it.isRight) || null;
+    const pickedExp = pickedItem && Array.isArray(q.oe) ? String(q.oe[pickedItem.origIdx] ?? '').trim() : (pickedItem?.exp || '');
+    const rightExp = rightItem && Array.isArray(q.oe) ? String(q.oe[rightItem.origIdx] ?? '').trim() : (rightItem?.exp || '');
+
+    const head = el('div', '', 'explain-head', box);
+    el('span', ok ? '✓ Doğru!' : '✗ Yanlış!', 'verdict-badge ' + (ok ? 'is-ok' : 'is-bad'), head);
+    if (verdictNote) el('span', verdictNote, 'explain-note-txt', head);
+    if (q.src) el('span', '📄 ' + q.src, 'pill src-pill', head);
+
+    const reasons = el('div', '', 'explain-reasons', box);
+    let shownMainE = false;
+    if (ok) {
+      const rText = pickedExp || q.e || 'Doğru seçenek.';
+      if (rText === q.e) shownMainE = true;
+      const rRow = el('div', '', 'explain-row is-right', reasons);
+      el('strong', 'Neden doğru: ', '', rRow);
+      const sp = el('span', '', '', rRow);
+      renderRich(sp, rText);
+    } else {
+      if (pickedItem) {
+        const wRow = el('div', '', 'explain-row is-picked-wrong', reasons);
+        el('strong', `Seçimin (${pickedItem.text}): `, '', wRow);
+        const wsp = el('span', '', '', wRow);
+        renderRich(wsp, pickedExp || 'Bu seçenek doğru değil.');
+      }
+      if (rightItem) {
+        const rText = rightExp || q.e || 'Doğru seçenek.';
+        if (rText === q.e) shownMainE = true;
+        const rRow = el('div', '', 'explain-row is-right', reasons);
+        el('strong', `Doğru cevap (${rightItem.text}): `, '', rRow);
+        const rsp = el('span', '', '', rRow);
+        renderRich(rsp, rText);
+      }
+    }
+
+    if (q.e && !shownMainE) {
+      const mainP = el('div', '', 'explain-main-note', box);
+      el('strong', 'Not açıklaması: ', '', mainP);
+      const msp = el('span', '', '', mainP);
+      renderRich(msp, q.e);
+    }
+
+    if (!hasOe) {
+      const aiRow = el('div', '', 'row', box);
+      const aiBtn = el('button', '✨ Diğer şıkları AI ile açıkla', 'small', aiRow);
+      aiBtn.type = 'button';
+      const stMsg = el('span', '', 'hint', aiRow);
+      stMsg.setAttribute('aria-live', 'polite');
+      aiBtn.onclick = async () => {
+        aiBtn.disabled = true;
+        stMsg.textContent = 'Şık açıklamaları üretiliyor…';
+        const ac = beginAbort();
+        try {
+          await explainQuestionOptions(q, { signal: ac?.signal });
+          if (!box.isConnected) return;
+          paintBox();
+        } catch (err) {
+          if (!box.isConnected) return;
+          aiBtn.disabled = false;
+          if (err?.code === 'auth' || err?.code === 'referrer' || err?.code === 'unavailable') {
+            S.nav.openSettings?.('ai-box');
+          }
+          stMsg.textContent = aiErrorMsg(err, 'Açıklama alınamadı.');
+        } finally {
+          endAbort(ac);
+        }
+      };
+    }
+
+    renderOptionBreakdown({
+      q,
+      pairedOpts: items,
+      pickedText,
+      parent: box,
+      autoOpen: hasOe ? getAutoExpandOE() : false,
+      showStudyActions,
+      compact: true,
+      hideLegacyAi: true
+    });
+  };
+
+  paintBox();
+  return box;
 }
 
 function hudBattle() {
@@ -681,6 +802,7 @@ function ask() {
   $('game').append(makeSpeakControls(() => s.q + '. ' + s.o.join(', ')));
   const right = s.o[s.a];
   let pairedOpts = [];
+  let explainSlot = null;
   const extra = [];
   const status = $('game').querySelector('.hp:not(.shield):not(.combo-bar) + p');
   const qStartAt = Date.now();
@@ -708,12 +830,12 @@ function ask() {
     recordFightTopic(s, ok);
     const crit = ok && (S.combo + 1) % 3 === 0;
     const speedBonus = ok && impSec > 0 && (Date.now() - qStartAt) <= impSec * 1000;
+    let verdictNote = '';
     if (ok) {
       S.done++;
       S.combo++;
       S.best = Math.max(S.best, S.combo);
       const xm = streakMult(S.combo) * (speedBonus ? 1.5 : 1);
-      let hitMsg = '';
       if (monShield > 0) {
         monShield--;
         S.score += Math.round(75 * xm);
@@ -721,7 +843,7 @@ function ask() {
         playSound('shield');
         react('hit');
         showFloatingDmg('🛡️ KALKAN -1', 'shield');
-        hitMsg = monShield > 0 ? 'Kalkana isabet! ' : '🛡️ Kalkan kırıldı! ';
+        verdictNote = monShield > 0 ? 'Kalkana isabet!' : '🛡️ Kalkan kırıldı!';
       } else {
         monHp = Math.max(0, monHp - 1);
         S.score += Math.round((100 + 20 * (S.combo - 1)) * xm);
@@ -736,17 +858,14 @@ function ask() {
           const bonusKey = itemKeys[Math.floor(Math.random() * itemKeys.length)];
           S.jokers[bonusKey] = (S.jokers[bonusKey] || 0) + 1;
           showFloatingDmg('⚡ KRİTİK!', 'crit');
-          hitMsg = '⚡ Kritik vuruş! +150 puan & +1 taktik eşya. ';
+          verdictNote = '⚡ Kritik vuruş! +150 puan & +1 taktik eşya';
         } else {
           showFloatingDmg(speedBonus ? '⚡ HIZ +50%' : '-1 HP', speedBonus ? 'crit' : '');
-          hitMsg = (speedBonus ? '⚡ Hız bonusu +%50 XP! ' : '') + (S.combo > 1 ? 'Kombo x' + streakMult(S.combo) + '. ' : 'İsabet! ');
+          verdictNote = (speedBonus ? '⚡ Hız bonusu +%50 XP · ' : '') + (S.combo > 1 ? 'Kombo x' + streakMult(S.combo) : 'İsabet!');
         }
       }
       forget(s);
       if (status) status.textContent = battleState();
-      const fb = el('p', '', crit || speedBonus ? 'crit-msg' : '');
-      renderRich(fb, hitMsg + (s.e || ''));
-      fb.setAttribute('aria-live', 'polite');
     } else {
       if (chosenBtn) {
         chosenBtn.className = 'bad';
@@ -770,19 +889,22 @@ function ask() {
       playSound(absorbed ? 'shield' : 'miss');
       react('roar');
       if (status) status.textContent = battleState();
-      const fb = el('p', '');
-      renderRich(fb, (absorbed ? 'Zırhlı Golem pasifi ilk hatayı emdi (0 can kaybı)! ' : dmg > 1 ? 'Boss ağır darbe vurdu (-2 can)! ' : 'Iskaladın. ') + (S.lives > 0 ? 'Bu soru tekrar gelecek. ' : '') + (s.e || ''));
-      fb.setAttribute('aria-live', 'polite');
+      verdictNote = (absorbed ? '🪨 Zırhlı Golem ilk hatayı emdi (0 can kaybı)' : dmg > 1 ? 'Boss ağır darbe (-2 can)' : 'Iskaladın') + (S.lives > 0 ? ' · Tekrar gelecek' : '');
     }
-    if (s.type !== 'order') {
-      renderOptionBreakdown({
+    if (s.type !== 'order' && explainSlot) {
+      renderAnswerExplainBox({
         q: s,
         pairedOpts,
         pickedText,
-        parent: $('game'),
-        autoOpen: getAutoExpandOE(),
+        ok,
+        verdictNote,
+        parent: explainSlot,
         showStudyActions: !ok
       });
+    } else {
+      const fb = el('p', '', ok ? 'crit-msg' : '');
+      renderRich(fb, verdictNote + (s.e ? ' · ' + s.e : ''));
+      fb.setAttribute('aria-live', 'polite');
     }
     const next = el('button', 'Devam et', 'main');
     next.dataset.next = '1';
@@ -820,9 +942,11 @@ function ask() {
       resolveAnswer(ok, null);
     };
   } else {
+    const optsBox = el('div', '', 'opts-box');
+    explainSlot = el('div', '', 'answer-explain-slot');
     pairedOpts = shuffleOptionsWithExplanations(s);
     optionButtons = pairedOpts.map((item, i) => {
-      const b = el('button', item.text);
+      const b = el('button', item.text, '', optsBox);
       b.dataset.n = i + 1;
       b.onclick = () => {
         optionButtons.forEach((x, idx) => { x.disabled = true; if (pairedOpts[idx]?.isRight) x.className = 'ok'; });
@@ -886,7 +1010,7 @@ export function exam(seconds = 600) {
   let idx = 0;
   let remaining = seconds;
   let finished = false;
-  const state = deck.map(() => ({ picked: null, conf: 'unsure', flagged: false, pairedOpts: null }));
+  const state = deck.map(() => ({ picked: null, answered: false, conf: 'unsure', flagged: false, pairedOpts: null }));
   const head = el('div', '', 'top');
   const clock = el('div', seconds > 0 ? 'Süre: ' + fmtTime(remaining) : 'Süresiz Sınav Simülasyonu', '', head);
   const prog = el('div', '', 'hp', head);
@@ -922,6 +1046,7 @@ export function exam(seconds = 600) {
       const cls = ['exam-dot'];
       if (i === idx) cls.push('cur');
       if (st.picked !== null) cls.push('ans');
+      if (st.answered) cls.push(st.picked === deck[i].o[deck[i].a] ? 'ok' : 'bad');
       if (st.flagged) cls.push('flag');
       const b = el('button', String(i + 1) + (st.flagged ? '🚩' : ''), cls.join(' '), navGrid);
       b.type = 'button';
@@ -1043,18 +1168,45 @@ export function exam(seconds = 600) {
     const eq = el('h2', '', '', body);
     renderRich(eq, q.q);
     body.append(makeSpeakControls(() => q.q + '. ' + st.pairedOpts.map((x) => x.text).join(', ')));
-    const optsBox = el('div', '', '', body);
+    const optsBox = el('div', '', 'opts-box', body);
+    const explainSlot = el('div', '', 'answer-explain-slot', body);
+    const paintExamExplain = () => {
+      explainSlot.textContent = '';
+      if (!st.answered) return;
+      renderAnswerExplainBox({
+        q,
+        pairedOpts: st.pairedOpts,
+        pickedText: st.picked,
+        ok: st.picked === q.o[q.a],
+        parent: explainSlot,
+        showStudyActions: false
+      });
+    };
     const btns = st.pairedOpts.map((item, i) => {
-      const b = el('button', item.text, st.picked === item.text ? 'sel' : '', optsBox);
+      let cls = '';
+      if (st.answered) {
+        if (item.isRight) cls = 'ok';
+        else if (st.picked === item.text) cls = 'bad';
+      } else if (st.picked === item.text) cls = 'sel';
+      const b = el('button', item.text, cls, optsBox);
       b.dataset.n = i + 1;
+      b.disabled = Boolean(st.answered);
       b.onclick = () => {
+        if (st.answered) return;
         st.picked = item.text;
-        btns.forEach((x) => x.classList.remove('sel'));
-        b.classList.add('sel');
+        st.answered = true;
+        btns.forEach((x, bIdx) => {
+          x.disabled = true;
+          if (st.pairedOpts[bIdx]?.isRight) x.className = 'ok';
+        });
+        if (!item.isRight) b.className = 'bad';
+        playSound(item.isRight ? 'hit' : 'miss');
         paintNav();
+        paintExamExplain();
       };
       return b;
     });
+    paintExamExplain();
     el('p', 'Bu cevaptan ne kadar eminsin? (Kısayol: E / K / B)', 'hint', body);
     const cRow = el('div', '', 'conf-row', body);
     const confOpts = [['sure', 'Emin (E)'], ['unsure', 'Kararsız (K)'], ['blind', 'Bilmiyorum (B)']];
@@ -1263,23 +1415,37 @@ export function adventure(route) {
       const truth = Math.random() < 0.5;
       const shown = truth ? q.o[q.a] : (q.o.find((_, i) => i !== q.a) || q.o[0]);
       add('h2', '❓ Gizemli Sınav: Doğru mu Yanlış mı?');
+      renderQuestionMeta(q, panel);
       add('p', `${q.q} → “${shown}”`);
-      [['Doğru', true], ['Yanlış', false]].forEach(([lbl, val], i) => {
-        const b = add('button', lbl, 'fork');
+      const mOpts = el('div', '', 'opts-box', panel);
+      const mExplain = el('div', '', 'answer-explain-slot', panel);
+      const mBtns = [['Doğru', true], ['Yanlış', false]].map(([lbl, val], i) => {
+        const b = el('button', lbl, 'fork', mOpts);
         b.dataset.n = i + 1;
         b.onclick = () => {
           const ok = val === truth;
+          mBtns.forEach((x) => { x.disabled = true; });
+          b.className = 'fork ' + (ok ? 'ok' : 'bad');
           track(q, ok);
+          let vNote = '';
           if (ok) {
             addXP(60); relics.xp++; playSound('crit');
-            add('p', '✨ Doğru bildin! +60 XP ve +25% XP taşı kazandın.');
+            vNote = '+60 XP ve +25% XP taşı kazandın!';
           } else if (relics.shield > 0) {
             relics.shield--; playSound('shield');
-            add('p', '🛡️ Demir Kalkan hasarı engelledi!');
+            vNote = '🛡️ Demir Kalkan hasarı engelledi!';
           } else {
             hearts--; playSound('miss');
-            add('p', 'Yanlış! -1 can.');
+            vNote = 'Yanlış! -1 can.';
           }
+          renderAnswerExplainBox({
+            q,
+            pickedText: truth ? q.o[q.a] : shown,
+            ok,
+            verdictNote: vNote,
+            parent: mExplain,
+            showStudyActions: !ok
+          });
           paintRelics();
           at++; pos = n; visited.add(pos.key); paintFog();
           const nxt = add('button', 'Devam et', 'main');
@@ -1287,6 +1453,7 @@ export function adventure(route) {
           nxt.onclick = () => (hearts > 0 && at < last ? choose() : finishAdventure());
           nxt.focus({ preventScroll: true });
         };
+        return b;
       });
       return;
     }
@@ -1354,8 +1521,10 @@ export function adventure(route) {
     const qp = add('p', '');
     renderRich(qp, q.q);
     panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const optsBox = el('div', '', 'opts-box', panel);
+    const explainSlot = el('div', '', 'answer-explain-slot', panel);
     const buttons = pairedOpts.map((item, i) => {
-      const b = add('button', item.text);
+      const b = el('button', item.text, '', optsBox);
       b.dataset.n = i + 1;
       b.onclick = () => {
         buttons.forEach((x, idx) => { x.disabled = true; if (pairedOpts[idx]?.isRight) x.className = 'ok'; });
@@ -1389,7 +1558,7 @@ export function adventure(route) {
           if (relics.shield > 0) {
             relics.shield--;
             playSound('shield');
-            text = '🛡️ Demir Kalkan hasarı engelledi! ';
+            text = '🛡️ Demir Kalkan hasarı engelledi!';
             then = meet;
           } else {
             hearts--;
@@ -1400,14 +1569,13 @@ export function adventure(route) {
           }
           paintRelics();
         }
-        const fb = add('p', text + ' ' + (q.e || ''));
-        fb.setAttribute('aria-live', 'polite');
-        renderOptionBreakdown({
+        renderAnswerExplainBox({
           q,
           pairedOpts,
           pickedText: item.text,
-          parent: panel,
-          autoOpen: getAutoExpandOE(),
+          ok,
+          verdictNote: text,
+          parent: explainSlot,
           showStudyActions: !ok
         });
         const next = add('button', 'Devam et', 'main');
@@ -1833,7 +2001,14 @@ export function blitz(mode = 'classic') {
       el('h3', 'Kaçırdığın sorular');
       const seenQ = new Set();
       const uniq = missedItems.filter((q) => { const k = qid(q); if (seenQ.has(k)) return false; seenQ.add(k); return true; });
-      uniq.slice(0, 8).forEach((q) => el('p', `• ${q.q} → ${q.o[q.a]}`, 'hint'));
+      uniq.slice(0, 8).forEach((q) => {
+        const rc = el('div', '', 'review-card is-bad');
+        const rq = el('strong', '', '', rc);
+        renderRich(rq, q.q);
+        const ra = el('p', '', 'hint', rc);
+        renderRich(ra, '✓ Doğru: ' + q.o[q.a] + (q.src ? ` · 📄 ${q.src}` : ''));
+        renderOptionBreakdown({ q, parent: rc, autoOpen: false, showStudyActions: true, compact: true });
+      });
       el('button', 'Kaçırdıklarımı çalış', 'main').onclick = () => round(uniq, 4, 1, 'Blitz Tekrar', 'imp');
     }
     const backB = el('button', 'Oyun seç', 'main');

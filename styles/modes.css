@@ -447,6 +447,103 @@ button.heat-cell:hover:enabled { filter: brightness(1.1); }
 @keyframes crit { 30% { transform: scale(1.22) rotate(-8deg); filter: brightness(1.4); } 70% { transform: scale(0.92) rotate(8deg); } }
 @keyframes fall { to { transform: translateY(105vh) rotate(680deg); } }
 
+/* === Immediate Below-Options Explanation Panel === */
+.opts-box {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.opts-box button {
+  margin: 0;
+}
+.answer-explain-slot {
+  margin: 8px 0 10px;
+  max-width: 100%;
+}
+.answer-explain-slot:empty {
+  display: none;
+}
+@keyframes explainIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.answer-explain-box {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface);
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  animation: explainIn 0.16s ease-out;
+}
+.answer-explain-box.is-ok {
+  border-left-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 9%, var(--surface));
+}
+.answer-explain-box.is-bad {
+  border-left-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+}
+.explain-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.verdict-badge {
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.verdict-badge.is-ok {
+  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  color: var(--ok);
+  border: 1px solid var(--ok);
+}
+.verdict-badge.is-bad {
+  background: color-mix(in srgb, var(--bad) 20%, transparent);
+  color: var(--bad);
+  border: 1px solid var(--bad);
+}
+.explain-note-txt {
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.explain-reasons {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.explain-row {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  background: var(--card);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.explain-row.is-right {
+  border-left: 3px solid var(--ok);
+}
+.explain-row.is-picked-wrong {
+  border-left: 3px solid var(--bad);
+}
+.explain-main-note {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 4px 0 6px;
+}
+.exam-dot.ok { border-color: var(--ok); color: var(--ok); }
+.exam-dot.bad { border-color: var(--bad); color: var(--bad); }
+
 /* === Per-Option Explanations, Question Meta Pills & Review Cards === */
 .q-meta-bar {
   display: flex;
@@ -681,7 +778,7 @@ button.heat-cell:hover:enabled { filter: brightness(1.1); }
 
 /* === Reduced Motion & Okuma Modu Mode Overrides === */
 @media (prefers-reduced-motion: reduce) {
-  .mon svg, #game:not([hidden]) { animation: none !important; }
+  .mon svg, #game:not([hidden]), .answer-explain-box { animation: none !important; }
   .conf { display: none; }
 }
 :root[data-calm] #game,
@@ -697,6 +794,8 @@ button.heat-cell:hover:enabled { filter: brightness(1.1); }
 :root[data-calm] .beast-card,
 :root[data-calm] .bank-card,
 :root[data-calm] .diff-card,
+:root[data-calm] .answer-explain-box,
+:root[data-calm] .explain-row,
 :root[data-calm] .oe-panel,
 :root[data-calm] .oe-item,
 :root[data-calm] .review-card,
@@ -704,7 +803,10 @@ button.heat-cell:hover:enabled { filter: brightness(1.1); }
 :root[data-calm] .doc-preview,
 :root[data-calm] .fever-banner,
 :root[data-calm] button.fork { border-width: 2px; border-color: var(--ink); }
-:root[data-calm] #game:not([hidden]) { animation: none !important; }
+:root[data-calm] #game:not([hidden]),
+:root[data-calm] .answer-explain-box { animation: none !important; }
+:root[data-calm] .answer-explain-box,
+:root[data-calm] .explain-row,
 :root[data-calm] .oe-item,
 :root[data-calm] .oe-exp,
 :root[data-calm] .review-card,
