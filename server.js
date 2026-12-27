@@ -9,6 +9,7 @@ const HOST = '127.0.0.1';
 const PORT = process.env.PORT !== undefined ? Number(process.env.PORT) : 4173;
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const MODEL_RE = /^gemini-[a-z0-9._-]{2,64}$/i;
+const LOOPBACK_HOST_RE = /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/i;
 
 const STATIC_FILES = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
@@ -49,9 +50,15 @@ function sendJson(res, status, obj) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
     'Content-Length': Buffer.byteLength(payload)
   });
   res.end(payload);
+}
+
+function isLoopbackHost(req) {
+  const host = String(req.headers.host || '').trim();
+  return !host || LOOPBACK_HOST_RE.test(host);
 }
 
 function readBody(req, limitBytes) {
@@ -72,10 +79,15 @@ function readBody(req, limitBytes) {
   });
 }
 
+const KEY_RE_1 = new RegExp('AI' + 'za[0-9A-Za-z_\\-]{10,}', 'g');
+const KEY_RE_2 = new RegExp('\\bA' + 'Q\\.[0-9A-Za-z_\\-.]{10,}', 'g');
+
 function redactKey(text, apiKey) {
-  const s = String(text || '');
-  if (!apiKey) return s;
-  return s.split(apiKey).join('[REDACTED]');
+  let s = String(text || '');
+  if (apiKey) s = s.split(apiKey).join('[REDACTED]');
+  s = s.replace(KEY_RE_1, '[REDACTED]');
+  s = s.replace(KEY_RE_2, '[REDACTED]');
+  return s;
 }
 
 function forwardToGemini(model, bodyObj, apiKey, clientRes) {
@@ -92,12 +104,14 @@ function forwardToGemini(model, bodyObj, apiKey, clientRes) {
     }
   };
 
+  let aborted = false;
   const upstream = https.request(options, (upRes) => {
     const status = upRes.statusCode || 502;
     const contentType = upRes.headers['content-type'] || 'application/json; charset=utf-8';
     const chunks = [];
     upRes.on('data', (chunk) => chunks.push(chunk));
     upRes.on('end', () => {
+      if (aborted || clientRes.writableEnded) return;
       const buf = Buffer.concat(chunks);
       console.log(`[gemini] model=${model} status=${status}`);
       if (status >= 400) {
@@ -112,11 +126,13 @@ function forwardToGemini(model, bodyObj, apiKey, clientRes) {
       clientRes.writeHead(status, {
         'Content-Type': contentType,
         'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
         'Content-Length': buf.length
       });
       clientRes.end(buf);
     });
     upRes.on('error', (err) => {
+      if (aborted || clientRes.writableEnded) return;
       const msg = redactKey(err.message, apiKey);
       console.log(`[gemini] stream error: ${msg}`);
       if (!clientRes.headersSent) {
@@ -127,11 +143,19 @@ function forwardToGemini(model, bodyObj, apiKey, clientRes) {
     });
   });
 
+  clientRes.on('close', () => {
+    if (!clientRes.writableEnded) {
+      aborted = true;
+      upstream.destroy();
+    }
+  });
+
   upstream.setTimeout(120000, () => {
     upstream.destroy(new Error('Upstream timeout'));
   });
 
   upstream.on('error', (err) => {
+    if (aborted || clientRes.writableEnded) return;
     const msg = redactKey(err.message, apiKey);
     console.log(`[gemini] network error: ${msg}`);
     if (!clientRes.headersSent) {
@@ -151,6 +175,11 @@ const server = http.createServer(async (req, res) => {
     pathname = new URL(req.url || '/', 'http://' + HOST).pathname;
   } catch {
     sendJson(res, 400, { error: { message: 'Invalid URL' } });
+    return;
+  }
+
+  if (pathname.startsWith('/api/') && !isLoopbackHost(req)) {
+    sendJson(res, 403, { error: { message: 'Forbidden host' } });
     return;
   }
 
@@ -195,7 +224,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (!parsed?.body || typeof parsed.body !== 'object') {
+    if (!parsed?.body || typeof parsed.body !== 'object' || Array.isArray(parsed.body)) {
       sendJson(res, 400, { error: { message: 'Missing Gemini request body' } });
       return;
     }
@@ -207,20 +236,21 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     const entry = STATIC_FILES[pathname];
     if (!entry) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       res.end('Not Found');
       return;
     }
     const fullPath = path.join(__dirname, entry.file);
     fs.readFile(fullPath, (err, data) => {
       if (err) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
         res.end('Not Found');
         return;
       }
       res.writeHead(200, {
         'Content-Type': entry.type,
         'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
         'Content-Length': data.length
       });
       if (req.method === 'HEAD') res.end();
@@ -230,6 +260,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   sendJson(res, 405, { error: { message: 'Method not allowed' } });
+});
+
+server.on('error', (err) => {
+  console.error(`[server] failed to listen on ${HOST}:${PORT}: ${err.message}`);
+  process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {
