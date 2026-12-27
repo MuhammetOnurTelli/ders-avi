@@ -7,13 +7,14 @@
 import { S, day, hash, qid, validQuestion } from './state.js';
 
 export const DB_NAME = 'ders-avi-v2';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 export const BACKUP_V1_RE = /^(xp|streak|folder|folders|(lib|wrong|sr|stats)(:.*)?)$/;
 
 const memStore = {
   kv: new Map(),
   notes: new Map(),
   sets: new Map(),
+  chunks: new Map(),
   sessions: new Map()
 };
 
@@ -48,6 +49,7 @@ function openIDB() {
         ns.createIndex('folder', 'folder', { unique: false });
       }
       if (!db.objectStoreNames.contains('sets')) db.createObjectStore('sets', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('sessions')) {
         const ss = db.createObjectStore('sessions', { keyPath: 'id' });
         ss.createIndex('folder', 'folder', { unique: false });
@@ -152,6 +154,34 @@ export async function delSet(id) {
     try { await idbOp('sets', 'readwrite', (s) => s.delete(id)); } catch {}
   }
   lsDel(id);
+}
+
+// === Note Chunks Store ===
+export async function putChunks(noteHash, chunks) {
+  if (!noteHash || !Array.isArray(chunks)) return;
+  const row = { id: noteHash, chunks: chunks.slice(0, 40), updatedAt: Date.now() };
+  memStore.chunks.set(noteHash, row);
+  if (idb) {
+    try { await idbOp('chunks', 'readwrite', (s) => s.put(row)); } catch {}
+  }
+}
+
+export async function getChunks(noteHash) {
+  if (!noteHash) return null;
+  if (idb) {
+    try {
+      const row = await idbOp('chunks', 'readonly', (s) => s.get(noteHash));
+      if (row?.chunks) return row.chunks;
+    } catch {}
+  }
+  return memStore.chunks.get(noteHash)?.chunks || null;
+}
+
+export async function listAllChunks() {
+  if (idb) {
+    try { return await idbGetAll('chunks'); } catch {}
+  }
+  return [...memStore.chunks.values()];
 }
 
 // === Notes Library v2 ===
@@ -526,9 +556,10 @@ export async function exportBackupV2() {
       }
     }
   }
-  const [notes, sets, sessions] = await Promise.all([
+  const [notes, sets, chunks, sessions] = await Promise.all([
     listAllNotes(),
     listAllSets(),
+    listAllChunks(),
     listAllSessions()
   ]);
   return {
@@ -537,6 +568,7 @@ export async function exportBackupV2() {
     kv,
     notes,
     sets: sets.slice(0, 40),
+    chunks: chunks.slice(0, 30),
     sessions: sessions.slice(-200)
   };
 }
@@ -545,24 +577,31 @@ export function inspectBackup(rawText) {
   let obj;
   try { obj = JSON.parse(rawText); } catch { return { ok: false, error: 'Geçerli JSON değil. Metnin tamamını yapıştır.' }; }
   if (obj?.dersAvi === 1 && obj.data && typeof obj.data === 'object') {
-    const entries = Object.entries(obj.data).filter(([k]) => isSafeKvKey(k));
+    const rawKeys = Object.keys(obj.data);
+    const entries = rawKeys.filter((k) => isSafeKvKey(k));
+    const skipped = rawKeys.length - entries.length;
     if (!entries.length) return { ok: false, error: 'Yedek içinde geçerli kayıt bulunamadı.' };
     return {
       ok: true,
       version: 1,
-      summary: `v1 yedeği · ${entries.length} anahtar`,
+      skipped,
+      summary: `v1 yedeği · ${entries.length} anahtar${skipped ? ` (${skipped} hariç tutuldu)` : ''} · API anahtarı yok`,
       parsed: obj
     };
   }
   if (obj?.dersAvi === 2 && obj.kv && typeof obj.kv === 'object') {
-    const kvCount = Object.keys(obj.kv).filter(isSafeKvKey).length;
+    const rawKv = Object.keys(obj.kv);
+    const kvCount = rawKv.filter(isSafeKvKey).length;
+    const skipped = rawKv.length - kvCount;
     const notesCount = Array.isArray(obj.notes) ? obj.notes.filter((n) => n && typeof n.text === 'string').length : 0;
     const setsCount = Array.isArray(obj.sets) ? obj.sets.filter((s) => s && s.id && s.data?.s).length : 0;
+    const chunksCount = Array.isArray(obj.chunks) ? obj.chunks.filter((c) => c && c.id && Array.isArray(c.chunks)).length : 0;
     const sessCount = Array.isArray(obj.sessions) ? obj.sessions.filter((s) => s && s.id && s.total > 0).length : 0;
     return {
       ok: true,
       version: 2,
-      summary: `v2 yedeği · ${kvCount} ayar/SR kaydı · ${notesCount} not · ${setsCount} soru seti · ${sessCount} oturum`,
+      skipped,
+      summary: `v2 yedeği · ${kvCount} ayar/SR · ${notesCount} not · ${setsCount} set · ${chunksCount} bölüm · ${sessCount} oturum${skipped ? ` (${skipped} hariç)` : ''} · API anahtarı yok`,
       parsed: obj
     };
   }
@@ -573,14 +612,21 @@ export async function applyBackup(inspected, mode = 'merge') {
   if (!inspected?.ok || !inspected.parsed) throw new Error('Invalid backup');
   const overwrite = mode === 'overwrite';
 
-  if (overwrite && idb) {
-    for (const storeName of ['notes', 'sets', 'sessions', 'kv']) {
-      try { await idbOp(storeName, 'readwrite', (s) => s.clear()); } catch {}
+  if (overwrite) {
+    if (idb) {
+      for (const storeName of ['notes', 'sets', 'chunks', 'sessions', 'kv']) {
+        try { await idbOp(storeName, 'readwrite', (s) => s.clear()); } catch {}
+      }
     }
     memStore.notes.clear();
     memStore.sets.clear();
+    memStore.chunks.clear();
     memStore.sessions.clear();
     memStore.kv.clear();
+    // Also clear legacy backupable keys in localStorage while NEVER touching API keys/prefs
+    for (const k of lsKeys()) {
+      if (k.startsWith('set:') || isSafeKvKey(k)) lsDel(k);
+    }
   }
 
   const mergeKvEntry = async (key, val) => {
@@ -634,6 +680,11 @@ export async function applyBackup(inspected, mode = 'merge') {
     for (const s of Array.isArray(obj.sets) ? obj.sets : []) {
       if (s && typeof s.id === 'string' && s.id.startsWith('set:') && s.data?.s) {
         await putSet(s.id, s.data);
+      }
+    }
+    for (const c of Array.isArray(obj.chunks) ? obj.chunks : []) {
+      if (c && typeof c.id === 'string' && Array.isArray(c.chunks)) {
+        await putChunks(c.id, c.chunks);
       }
     }
     for (const r of Array.isArray(obj.sessions) ? obj.sessions : []) {

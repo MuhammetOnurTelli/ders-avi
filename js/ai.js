@@ -2,8 +2,8 @@
 // Gemini/Claude client with AbortController, exponential backoff,
 // structured JSON schema enforcement + repair/salvage, and strict tidy() validation.
 
-import { S, $, say, hash, validQuestion, beginAbort, endAbort } from './state.js';
-import { getSet, putSet, saveNote, kvGet, kvSet } from './db.js';
+import { S, $, say, hash, validQuestion, beginAbort, endAbort, abortInFlight } from './state.js';
+import { getSet, putSet, putChunks, saveNote, kvSet, listNotes } from './db.js';
 
 export const GKEY_STORAGE = 'gemini_api_key';
 export const GMODEL_STORAGE = 'gemini_model';
@@ -47,6 +47,22 @@ const DECK_RESPONSE_SCHEMA = {
 
 export let gKeyMem = '';
 export function setKeyMem(v) { gKeyMem = String(v || ''); }
+
+export function resetAI() {
+  abortInFlight();
+  S.ai = null;
+}
+
+export function computeCanvasViewport(baseWidth, baseHeight, maxW = 1800, maxH = 2400, targetScale = 1.5) {
+  const bw = Math.max(1, Number(baseWidth) || 1);
+  const bh = Math.max(1, Number(baseHeight) || 1);
+  const fitScale = Math.min(targetScale, maxW / bw, maxH / bh);
+  return {
+    scale: Math.max(0.25, fitScale),
+    width: Math.max(1, Math.round(bw * Math.max(0.25, fitScale))),
+    height: Math.max(1, Math.round(bh * Math.max(0.25, fitScale)))
+  };
+}
 
 export let localProxy = null;
 let localProxyPromise = null;
@@ -522,20 +538,21 @@ export async function extractPdfText(file, { pageRange = '', enableOcr = false, 
       const tc = await page.getTextContent();
       let pageText = mergePdfItemsToParagraphs(tc.items);
 
-      // Optional canvas-rendered OCR fallback for scanned pages
-      if (pageText.length < 30 && enableOcr && typeof document !== 'undefined') {
+      // Optional canvas-rendered OCR fallback for scanned pages (capped at 8 pages per upload)
+      if (pageText.length < 30 && enableOcr && ocrCount < 8 && typeof document !== 'undefined') {
         if (!vision) {
           const s = await getSample();
           if (s && (await s.limits?.())?.images) vision = s;
         }
         if (vision) {
           onStatus(`Taranmış sayfa OCR: ${pNum} (${idx + 1}/${pages.length})`);
-          const vp = page.getViewport({ scale: 1.5 });
+          const rawVp = page.getViewport({ scale: 1 });
+          const { scale, width, height } = computeCanvasViewport(rawVp.width, rawVp.height, 1800, 2400, 1.5);
           const canvas = document.createElement('canvas');
-          canvas.width = Math.min(1800, Math.max(1, Math.round(vp.width)));
-          canvas.height = Math.min(2400, Math.max(1, Math.round(vp.height)));
+          canvas.width = width;
+          canvas.height = height;
           const cctx = canvas.getContext('2d');
-          await page.render({ canvasContext: cctx, viewport: page.getViewport({ scale: canvas.width / vp.width * 1.5 }) }).promise;
+          await page.render({ canvasContext: cctx, viewport: page.getViewport({ scale }) }).promise;
           const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
           const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
           try {
@@ -593,8 +610,9 @@ export async function loadDeck(target = S.part) {
     if (!data && !sample) throw { code: 'unavailable' };
 
     const { note: savedNote } = await saveNote({ text: all, folder: S.folder });
+    await putChunks(hash(all), chunks);
     await kvSet('last_note_id:' + S.folder, savedNote?.id || '');
-    S.lib = await (await import('./db.js')).listNotes(S.folder);
+    S.lib = await listNotes(S.folder);
     S.nav.showLib();
 
     const prompt =

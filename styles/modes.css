@@ -1,0 +1,226 @@
+/* === Game Modes, Maps, Cards & Analytics === */
+#game > h2 {
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: linear-gradient(transparent 60%, #ffc93c80 60%);
+}
+#game > h2:nth-of-type(2) { background-image: linear-gradient(transparent 60%, #ff6b8a70 60%); }
+#game > h2:nth-of-type(3) { background-image: linear-gradient(transparent 60%, #4dd4ac70 60%); }
+#game > h2:nth-of-type(4) { background-image: linear-gradient(transparent 60%, #74a9ff70 60%); }
+#game > button:not([class]), #lib > button:not([class]) { font-weight: 800; }
+#game button.ok::after, #game .grid button.ok::after { content: ' ✓'; }
+#game button.bad::after { content: ' ✗'; }
+
+button.due {
+  text-align: center;
+  font-size: 1.15rem;
+  padding: 10px 12px;
+  margin: 10px 0 0;
+  background: var(--hi);
+  color: #1d2f6f;
+  border: 2px solid #1d2f6f;
+  border-radius: 14px;
+}
+button.due:hover:enabled { background: #ffd91a; }
+button.weak-btn {
+  text-align: center;
+  font-size: 1.05rem;
+  padding: 10px 12px;
+  margin: 8px 0 0;
+  background: #ffd9d4;
+  color: #7c1020;
+  border: 2px solid #a3162b;
+  border-radius: 14px;
+}
+button.fork, button.fork:hover:enabled {
+  min-height: 68px;
+  margin: 10px 0;
+  padding: 10px 14px;
+  font-size: 1.05rem;
+  background: #ffe566;
+  color: #14204d;
+  border: 3px solid #14204d;
+  border-radius: 14px;
+  touch-action: manipulation;
+  box-shadow: 0 3px 0 #0003;
+}
+button.fork.risk, button.fork.risk:hover:enabled {
+  background: #ffd9d4;
+  border-color: #a3162b;
+  border-style: dashed;
+}
+
+.top {
+  border: 2px solid color-mix(in srgb, var(--ink) 45%, var(--rule));
+  border-radius: 18px;
+  padding: 10px 14px;
+  background: var(--card);
+}
+.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 14px 0 8px; }
+.tabs button { text-align: center; border: 2px solid var(--ink); border-radius: 12px; padding: 8px 4px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: stretch; }
+.grid button { text-align: center; overflow-wrap: anywhere; border: 2px solid color-mix(in srgb, var(--ink) 40%, var(--rule)); border-radius: 10px; padding: 10px 6px; }
+
+/* === Monster Battle v2 === */
+.hp { height: 14px; margin: 6px 0; border: 2px solid var(--ink); background: var(--card); border-radius: 6px; overflow: hidden; }
+.hp i { display: block; height: 100%; background: var(--bad); transition: width .4s; }
+.hp.shield { height: 10px; }
+.hp.shield i { background: var(--shield); }
+.mon-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .9rem; }
+.telegraph {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: #ffd9d4;
+  color: #7c1020;
+  border: 2px dashed #a3162b;
+  font-size: .9rem;
+}
+.mon + .hp { margin: 4px 0; }
+.hp + p { margin: 4px 0; }
+.mon ~ h2 { margin-top: 8px; font-size: 1.3rem; line-height: 30px; }
+.mon svg { width: 96px; display: block; margin: auto; animation: float 2s ease-in-out infinite; }
+.mon.phase2 svg { filter: drop-shadow(0 0 8px #ff6b6b); }
+.mon.hit svg { animation: hit .5s 2; }
+.mon.hit.crit svg { animation: crit .6s 2; }
+.mon.roar svg { animation: roar .6s; }
+p.crit-msg { background: var(--hi); color: #1d2f6f; border-radius: 10px; padding: 4px 10px; }
+
+/* === Adventure Map v2 & Concept Map === */
+.trail, .map, .chart { width: 100%; height: auto; display: block; }
+.hero { transition: transform .9s ease-in-out; }
+.map g { cursor: pointer; animation: pop .45s ease both; transform-box: fill-box; transform-origin: center; }
+.adv-node { cursor: pointer; }
+.adv-tip {
+  margin: 6px 0;
+  padding: 6px 10px;
+  min-height: 2.2em;
+  border: 2px solid color-mix(in srgb, var(--ink) 40%, var(--rule));
+  border-radius: 10px;
+  background: var(--card);
+  font-size: .9rem;
+}
+.relic-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+
+/* === Flashcards v2, Exam Sim & Ordering === */
+.leitner {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.leitner div {
+  padding: 6px 4px;
+  text-align: center;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  font-size: .78rem;
+  background: var(--card);
+}
+.conf-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+.conf-row button {
+  text-align: center;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  font-size: .9rem;
+  padding: 6px 4px;
+}
+.order-list { display: grid; gap: 6px; margin: 8px 0; }
+.order-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--card);
+}
+.order-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.order-item button.small { margin: 0; padding: 2px 8px; }
+button.flip, button.flip:hover:enabled { border: 0; padding: 0; margin: 14px 0; background: none; perspective: 1000px; text-align: center; }
+.inner { display: grid; transform-style: preserve-3d; transition: transform .6s; }
+.flip.turn .inner { transform: rotateY(180deg); }
+.face {
+  grid-area: 1 / 1;
+  display: grid;
+  place-content: center;
+  min-height: 210px;
+  padding: 16px;
+  border: 2px solid color-mix(in srgb, var(--ink) 45%, var(--rule));
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 6px 18px #0002;
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.face + .face { transform: rotateY(180deg); background: var(--hi); color: #1d2f6f; }
+
+/* === Dashboard & Analytics === */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.stat-box {
+  padding: 8px 10px;
+  border: 2px solid color-mix(in srgb, var(--ink) 40%, var(--rule));
+  border-radius: 12px;
+  background: var(--card);
+  text-align: center;
+}
+.stat-box strong { display: block; font-size: 1.35rem; line-height: 1.2; }
+.heat-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.heat-cell {
+  flex: 1 1 100px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid #0002;
+  color: #fff;
+  font-size: .85rem;
+  line-height: 1.25;
+}
+.conf { position: fixed; top: -12px; width: 9px; height: 14px; pointer-events: none; animation: fall 2.2s linear forwards; z-index: 20; }
+
+/* === Mode Animations === */
+#game > * { animation: in .3s ease both; }
+#game > button.ok, .grid button.ok { animation: yes .45s; }
+#game > button.bad { animation: no .45s; }
+#game > .flip.yes { animation: right .35s forwards; }
+#game > .flip.again { animation: left .35s forwards; }
+@keyframes in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes yes { 50% { transform: scale(1.05); } }
+@keyframes no { 25%, 75% { transform: translateX(-8px); } 50% { transform: translateX(8px); } }
+@keyframes right { to { opacity: 0; transform: translateX(120%) rotate(12deg); } }
+@keyframes left { to { opacity: 0; transform: translateX(-120%) rotate(-12deg); } }
+@keyframes pop { from { transform: scale(0); } }
+@keyframes float { 50% { transform: translateY(-7px); } }
+@keyframes hit { 25% { transform: translateX(-14px) rotate(-10deg); } 75% { transform: translateX(14px) rotate(10deg); } }
+@keyframes roar { 50% { transform: scale(1.28); } }
+@keyframes crit { 30% { transform: scale(1.32) rotate(-14deg); filter: brightness(1.7); } 70% { transform: scale(.86) rotate(14deg); } }
+@keyframes fall { to { transform: translateY(105vh) rotate(720deg); } }
+
+/* === Mobile Mode Overrides === */
+@media (max-width: 480px) {
+  .tabs button { font-size: .9rem; padding: 6px 2px; }
+  .grid { gap: 6px 6px; }
+  .grid button { font-size: .9rem; padding: 8px 4px; }
+  .face { font-size: 1.15rem; min-height: 170px; }
+  .conf-row button { font-size: .82rem; }
+}
+
+/* === Reduced Motion & Okuma Modu Mode Overrides === */
+@media (prefers-reduced-motion: reduce) {
+  .mon svg { animation: none !important; }
+  .conf { display: none; }
+}
+:root[data-calm] #game > h2 { background: none; }
+:root[data-calm] .conf { display: none; }
+:root[data-calm] .face,
+:root[data-calm] .top,
+:root[data-calm] .stat-box,
+:root[data-calm] button.due,
+:root[data-calm] button.fork { border-color: var(--ink); }

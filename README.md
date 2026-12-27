@@ -5,16 +5,18 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 ## Mimari (v2 Modüler Yapı)
 
 - `index.html` — Semantik uygulama kabuğu
-- `styles/app.css` — Tema, defter estetiği, mobil görünüm ve `data-calm` yüksek kontrast stilleri
+- `styles/base.css` — Tema, çizgili defter estetiği, formlar, mobil taban ve `data-calm` yüksek kontrast stilleri
+- `styles/modes.css` — Oyun modları, kalkan/Faz 2, macera/kavram haritaları, Leitner kutuları ve ustalık paneli stilleri
 - `js/state.js` — Ortak durum, güvenli zamanlayıcılar (`setSafeInterval` / `setSafeTimeout`), `AbortController` yaşam döngüsü ve hatırlama tahmini
-- `js/db.js` — IndexedDB (`ders-avi-v2`) + `localStorage`/bellek yedek katmanı, v1→v2 geçişi, etiketli/sabitlenen not kütüphanesi, oturum günlüğü, Yedek v2 (birleştirme/üzerine yazma + önizleme) ve JSON/Markdown/CSV (UTF-8 BOM) dışa aktarma
+- `js/db.js` — IndexedDB (`ders-avi-v2` v2: `kv`, `notes`, `sets`, `chunks`, `sessions`) + `localStorage`/bellek yedek katmanı, v1→v2 geçişi, etiketli/sabitlenen not kütüphanesi, oturum günlüğü, Yedek v2 (birleştirme/üzerine yazma + önizleme) ve JSON/Markdown/CSV (UTF-8 BOM) dışa aktarma
+- `js/sr.js` — Aralıklı tekrar (Leitner), konu ustalığı, unutulma riski tespiti ve kavram görülme durumu
 - `js/audio.js` — Web Audio API dokunsal ses efektleri (`data-calm` ve `prefers-reduced-motion` uyumlu)
-- `js/ai.js` — Düzen-duyarlı PDF çıkarıcı, sayfa aralığı seçimi, isteğe bağlı kanvas OCR, Gemini/Claude istemcisi (geri çekilme/retry, `responseSchema`, JSON onarım + `salvage`) ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `order`)
+- `js/ai.js` — Düzen-duyarlı PDF çıkarıcı, sayfa aralığı seçimi, isteğe bağlı kanvas OCR (sayfa başına en-boy korumalı ve 8 sayfa sınırlı), Gemini/Claude istemcisi (geri çekilme/retry, `responseSchema`, JSON onarım + `salvage`), `resetAI()` ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `order`)
 - `js/games.js` — Canavar Savaşı v2 (kalkan, Faz 2, boss uyarısı, seri çarpanı), Sınav Simülasyonu + Zayıf Halka Paketi, Macera v2 (tooltip, sis, yadigâr, rozet), Bilgi Kartları v2 (Leitner 5 kutu), Eşleştirme v2, Yıldırım, Kavram Haritası, Açık Uçlu, Öğretmen, Özet ve Konu Raporu
 - `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma), Ustalık Paneli (ısı haritası + trend SVG), Sprint sayacı, Yapay Zekâ ayarları, Tanılama paneli ve Yedek v2 arayüzü
 - `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları ve Service Worker kaydı
 - `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, loopback `Host` kontrolü ve anahtar redaksiyonu)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v8`)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v9`)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

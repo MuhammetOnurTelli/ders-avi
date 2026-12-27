@@ -5,18 +5,19 @@
 // - Backup v2 UI (integrity preview + Merge vs Overwrite)
 // - Diagnostics Panel (storage backend & estimate, SW/cache version, proxy/key status, v1 migrate)
 
-import { S, $, say, el, resetView, validQuestion, estimateRetention } from './state.js';
+import { S, $, say, el, resetView, validQuestion } from './state.js';
 import {
   getBackend, getStorageEstimate, loadFolderState, updateNote, deleteNote, listNotes,
   migrateFromV1, kvSet, currentStreak,
   exportBackupV2, inspectBackup, applyBackup,
   formatDeckJSON, formatDeckMarkdown, formatDeckCSV, triggerDownload
 } from './db.js';
-import { GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, getGeminiKey, getGeminiModel, getKeySource, checkLocalProxy, isLocalHost, getSample, describeErr } from './ai.js';
-import { dueList, validStats, round, menu } from './games.js';
+import { GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, resetAI, getGeminiKey, getGeminiModel, getKeySource, checkLocalProxy, isLocalHost, getSample, describeErr } from './ai.js';
+import { dueList, validStats, estimateRetention, getForgottenItems, resetSeenCache } from './sr.js';
+import { round, menu } from './games.js';
 import { playSound } from './audio.js';
 
-export const SW_CACHE_VERSION = 'ders-avi-v8';
+export const SW_CACHE_VERSION = 'ders-avi-v9';
 
 // === Library v2 ===
 export function showLib() {
@@ -200,7 +201,8 @@ function renderNoteList(container) {
 // === Folders ===
 export async function openFolder(name) {
   resetView();
-  S.ai = null;
+  resetAI();
+  resetSeenCache();
   S.qs = [];
   S.pairs = [];
   S.part = 0;
@@ -270,7 +272,7 @@ export function dashboard() {
     ? Math.round((100 * srItems.reduce((sum, it) => sum + estimateRetention(it), 0)) / srItems.length)
     : 0;
   const dueCount = dueList().length;
-  const forgotten = srItems.filter((it) => estimateRetention(it) < 0.5);
+  const forgotten = getForgottenItems(0.5);
 
   const grid = el('div', '', 'stat-grid');
   [
@@ -441,13 +443,13 @@ export function initAIPanel() {
       try { sessionStorage.setItem(GKEY_STORAGE, val); gtell('Anahtar yalnızca bu oturum için kaydedildi.'); }
       catch { gtell('Anahtar yalnızca bu sayfa açıkken geçerli.'); }
     }
-    S.ai = null;
+    resetAI();
     refreshDiagnostics();
   };
   $('gtest').onclick = async () => {
     const btn = $('gtest');
     btn.disabled = true;
-    S.ai = null;
+    resetAI();
     gtell('Bağlantı test ediliyor…');
     try {
       const s = await getSample();
@@ -468,16 +470,16 @@ export function initAIPanel() {
     try { localStorage.removeItem(GKEY_STORAGE); } catch {}
     try { sessionStorage.removeItem(GKEY_STORAGE); } catch {}
     $('gkey').value = '';
-    S.ai = null;
+    resetAI();
     gtell('Gemini API anahtarı silindi.');
     refreshDiagnostics();
   };
   $('gmodel').onchange = () => {
     try { localStorage.setItem(GMODEL_STORAGE, getGeminiModel()); } catch {}
-    S.ai = null;
+    resetAI();
     refreshDiagnostics();
   };
-  $('gkey').oninput = () => { S.ai = null; };
+  $('gkey').oninput = () => { resetAI(); };
   if (isLocalHost()) {
     checkLocalProxy().then((p) => {
       if (p?.active && !getGeminiKey()) {

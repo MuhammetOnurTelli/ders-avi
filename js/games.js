@@ -6,75 +6,13 @@
 // - Match v2 (combo timer, timed/memory/hard-only)
 // - Blitz, Concept Map, Written, Teach, Summary, Menu, Topic Report
 
-import { S, $, mix, day, hash, qid, el, validQuestion, resetView, setSafeInterval, setSafeTimeout, beginAbort, endAbort } from './state.js';
-import { kvGet, kvSet, saveXPAndStreak, currentStreak, saveMistakes, saveSRAndStats, saveWeakPack, saveBadge, logSession, delSet } from './db.js';
+import { S, $, mix, qid, el, validQuestion, resetView, setSafeInterval, setSafeTimeout, beginAbort, endAbort } from './state.js';
+import { saveXPAndStreak, currentStreak, saveWeakPack, saveBadge, logSession, delSet } from './db.js';
+import { dueList, validStats, track, remember, forget, weakSpot, STATES, loadSeenMap, getSeenCache, markSeen } from './sr.js';
 import { getSample, aiErrorMsg, loadDeck } from './ai.js';
 import { playSound } from './audio.js';
 
-export const dueList = () => S.sr.filter((x) => x && validQuestion(x.s) && Number.isFinite(x.due) && x.due <= Date.now());
-export const validStats = () =>
-  S.stats.filter((r) => Array.isArray(r) && typeof r[0] === 'string' && Number.isFinite(r[1]) && r[1] >= 0 && Number.isFinite(r[2]) && r[2] > 0);
-
-function track(s, ok) {
-  if (!validQuestion(s) || S.asked.has(qid(s))) return;
-  S.asked.add(qid(s));
-  const topic = s.t || 'Genel';
-  let row = S.stats.find((r) => Array.isArray(r) && r[0] === topic && (r[3] || '') === (s.b || ''));
-  if (!row) S.stats.push((row = s.b ? [topic, 0, 0, s.b] : [topic, 0, 0]));
-  if (ok) row[1]++;
-  row[2]++;
-  let x = S.sr.find((y) => y && validQuestion(y.s) && qid(y.s) === qid(s));
-  if (!x) S.sr.unshift((x = { s, box: 0, due: 0 }));
-  if (!ok) { x.box = 0; x.due = 0; }
-  else if (x.due <= Date.now()) { x.due = day([1, 3, 7, 14, 30][Math.min(x.box, 4)]); x.box++; }
-  S.sr = S.sr.slice(0, 300);
-  saveSRAndStats();
-}
-
-function remember(s) {
-  if (validQuestion(s) && !S.mistakes.some((x) => validQuestion(x) && qid(x) === qid(s))) {
-    S.mistakes = [s, ...S.mistakes].slice(0, 50);
-    saveMistakes();
-  }
-}
-function forget(s) {
-  if (!validQuestion(s)) return;
-  S.mistakes = S.mistakes.filter((x) => validQuestion(x) && qid(x) !== qid(s));
-  saveMistakes();
-}
-
-export function weakSpot() {
-  const bad = S.mistakes.filter(validQuestion);
-  if (!bad.length) return null;
-  const group = (s) => (s.b || '') + '|' + (s.t || 'Genel');
-  const rate = (s) => {
-    const r = validStats().find((r) => r[0] === (s.t || 'Genel') && (r[3] || '') === (s.b || ''));
-    return r ? r[1] / r[2] : 0;
-  };
-  const count = (s) => bad.filter((x) => group(x) === group(s)).length;
-  const top = [...bad].sort((a, b) => rate(a) - rate(b) || count(b) - count(a))[0];
-  const pool = new Map();
-  [...bad, ...S.sr.map((x) => x?.s), ...(S.qs || [])].forEach((s) => {
-    if (validQuestion(s) && group(s) === group(top) && !pool.has(qid(s))) pool.set(qid(s), s);
-  });
-  const list = [...pool.values()].slice(0, 5);
-  const topic = top.t || 'Genel';
-  if (!list.length) return null;
-  return { topic, list, label: 'Mini odak turu: ' + topic + ' (' + list.length + ' soru)' };
-}
-
-const STATES = [['#5b6475', '', 'henüz görülmedi'], ['#24784a', '✓', 'çalışıldı'], ['#c92a3e', '!', 'zorlanıldı']];
-async function loadSeenMap() {
-  if (!S.cur) return {};
-  const x = await kvGet('seen:' + hash(S.cur), {});
-  return x && typeof x === 'object' && !Array.isArray(x) ? x : {};
-}
-let seenCache = {};
-function markSeen(term, v) {
-  if (!S.cur) return;
-  seenCache[term] = v;
-  kvSet('seen:' + hash(S.cur), seenCache);
-}
+export { dueList, validStats, weakSpot };
 
 function addXP(amount) {
   const prevLvl = 1 + Math.floor(S.xp / 500);
@@ -863,7 +801,7 @@ export function adventure(route) {
 export async function conceptMap() {
   resetView();
   if (!S.pairs || S.pairs.length < 2) return menu();
-  seenCache = await loadSeenMap();
+  const seenCache = await loadSeenMap();
   $('game').textContent = '';
   el('h2', 'Kavram haritası: bir balona dokun');
   const make = (tag, attrs, parent) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n; };
@@ -908,7 +846,7 @@ export async function conceptMap() {
 export async function cards(reverse = false, hardOnly = false) {
   resetView();
   if (!S.pairs?.length) return menu();
-  seenCache = await loadSeenMap();
+  const seenCache = await loadSeenMap();
   const source = hardOnly ? S.pairs.filter((p) => (seenCache[p[0]] || 0) === 2) : S.pairs;
   if (!source.length) return finish('Zorlanılan kart yok!', 'Harika gidiyorsun — önce normal kartlarla çalışabilirsin.');
 
@@ -978,7 +916,7 @@ export async function cards(reverse = false, hardOnly = false) {
 export async function match(mode) {
   resetView();
   if (!S.pairs || S.pairs.length < 2) return menu();
-  seenCache = await loadSeenMap();
+  const seenCache = await loadSeenMap();
   const source = mode === 'hard' ? S.pairs.filter((p) => (seenCache[p[0]] || 0) === 2) : S.pairs;
   if (source.length < 2) return finish('Yeterli zor kavram yok', 'En az 2 zorlanılan kavram oluştuğunda bu mod açılır.');
 

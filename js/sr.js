@@ -1,0 +1,128 @@
+// Dedicated Spaced Repetition (Leitner), topic mastery, retention estimator,
+// weak-spot detection, and concept seen-state tracking.
+
+import { S, day, hash, qid, validQuestion, estimateRetention as _estimateRetention } from './state.js';
+import { kvGet, kvSet, saveMistakes, saveSRAndStats } from './db.js';
+
+export const SR_INTERVAL_DAYS = [1, 3, 7, 14, 30];
+export const STATES = [
+  ['#5b6475', '', 'henüz görülmedi'],
+  ['#24784a', '✓', 'çalışıldı'],
+  ['#c92a3e', '!', 'zorlanıldı']
+];
+
+export const estimateRetention = _estimateRetention;
+
+export function dueList(now = Date.now()) {
+  return S.sr.filter((x) => x && validQuestion(x.s) && Number.isFinite(x.due) && x.due <= now);
+}
+
+export function validStats() {
+  return S.stats.filter(
+    (r) =>
+      Array.isArray(r) &&
+      typeof r[0] === 'string' &&
+      Number.isFinite(r[1]) &&
+      r[1] >= 0 &&
+      Number.isFinite(r[2]) &&
+      r[2] > 0
+  );
+}
+
+export function track(s, ok) {
+  if (!validQuestion(s) || S.asked.has(qid(s))) return;
+  S.asked.add(qid(s));
+  const topic = s.t || 'Genel';
+  let row = S.stats.find((r) => Array.isArray(r) && r[0] === topic && (r[3] || '') === (s.b || ''));
+  if (!row) S.stats.push((row = s.b ? [topic, 0, 0, s.b] : [topic, 0, 0]));
+  if (ok) row[1]++;
+  row[2]++;
+  let x = S.sr.find((y) => y && validQuestion(y.s) && qid(y.s) === qid(s));
+  if (!x) S.sr.unshift((x = { s, box: 0, due: 0 }));
+  if (!ok) {
+    x.box = 0;
+    x.due = 0;
+  } else if (x.due <= Date.now()) {
+    x.due = day(SR_INTERVAL_DAYS[Math.min(x.box, SR_INTERVAL_DAYS.length - 1)]);
+    x.box++;
+  }
+  S.sr = S.sr.slice(0, 300);
+  saveSRAndStats();
+}
+
+export function remember(s) {
+  if (validQuestion(s) && !S.mistakes.some((x) => validQuestion(x) && qid(x) === qid(s))) {
+    S.mistakes = [s, ...S.mistakes].slice(0, 50);
+    saveMistakes();
+  }
+}
+
+export function forget(s) {
+  if (!validQuestion(s)) return;
+  S.mistakes = S.mistakes.filter((x) => validQuestion(x) && qid(x) !== qid(s));
+  saveMistakes();
+}
+
+export function weakSpot() {
+  const bad = S.mistakes.filter(validQuestion);
+  if (!bad.length) return null;
+  const group = (s) => (s.b || '') + '|' + (s.t || 'Genel');
+  const statsRows = validStats();
+  const rate = (s) => {
+    const r = statsRows.find((row) => row[0] === (s.t || 'Genel') && (row[3] || '') === (s.b || ''));
+    return r ? r[1] / r[2] : 0;
+  };
+  const count = (s) => bad.filter((x) => group(x) === group(s)).length;
+  const top = [...bad].sort((a, b) => rate(a) - rate(b) || count(b) - count(a))[0];
+  const pool = new Map();
+  [...bad, ...S.sr.map((x) => x?.s), ...(S.qs || [])].forEach((s) => {
+    if (validQuestion(s) && group(s) === group(top) && !pool.has(qid(s))) pool.set(qid(s), s);
+  });
+  const list = [...pool.values()].slice(0, 5);
+  const topic = top.t || 'Genel';
+  if (!list.length) return null;
+  return { topic, list, label: 'Mini odak turu: ' + topic + ' (' + list.length + ' soru)' };
+}
+
+export function getForgottenItems(threshold = 0.5, now = Date.now()) {
+  return S.sr.filter((it) => it && validQuestion(it.s) && estimateRetention(it, now) < threshold);
+}
+
+export function getTopicMastery() {
+  return [...validStats()]
+    .map(([topic, ok, n, base]) => ({
+      topic,
+      ok,
+      n,
+      base: base || '',
+      ratio: Math.min(1, Math.max(0, ok / n))
+    }))
+    .sort((a, b) => a.ratio - b.ratio);
+}
+
+// Concept seen-state cache (per active note chunk)
+let seenCache = {};
+
+export function getSeenCache() {
+  return seenCache;
+}
+
+export function resetSeenCache() {
+  seenCache = {};
+}
+
+export async function loadSeenMap() {
+  if (!S.cur) {
+    seenCache = {};
+    return seenCache;
+  }
+  const x = await kvGet('seen:' + hash(S.cur), {});
+  seenCache = x && typeof x === 'object' && !Array.isArray(x) ? { ...x } : {};
+  return seenCache;
+}
+
+export function markSeen(term, v) {
+  if (!S.cur) return;
+  seenCache[term] = v;
+  kvSet('seen:' + hash(S.cur), seenCache);
+}
