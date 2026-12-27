@@ -540,6 +540,239 @@ export function renderOptionBreakdown({
   return wrap;
 }
 
+export function attachInlineOptionExplanations({
+  q,
+  pairedOpts = null,
+  optionSlots = [],
+  chosenIdx = -1,
+  ok = false,
+  verdictNote = '',
+  detailParent = null,
+  showStudyActions = true,
+  defaultOpen = false,
+  customReasons = null,
+  hideOtherOpts = false
+} = {}) {
+  if (!q || !validQuestion(q) || !Array.isArray(optionSlots) || !optionSlots.length) return null;
+  let isOpen = Boolean(defaultOpen);
+
+  const buildItems = () => (Array.isArray(pairedOpts) && pairedOpts.length
+    ? pairedOpts.map((p, idx) => ({
+        text: p.text,
+        exp: Array.isArray(customReasons)
+          ? String(customReasons[idx] ?? '').trim()
+          : (Array.isArray(q.oe) ? String(q.oe[p.origIdx] ?? p.exp ?? '').trim() : String(p.exp || '')),
+        isRight: Boolean(p.isRight),
+        origIdx: p.origIdx
+      }))
+    : q.o.map((text, i) => ({
+        text: String(text),
+        exp: Array.isArray(customReasons)
+          ? String(customReasons[i] ?? '').trim()
+          : (Array.isArray(q.oe) ? String(q.oe[i] ?? '').trim() : ''),
+        isRight: i === q.a,
+        origIdx: i
+      })));
+
+  const clearInline = () => {
+    optionSlots.forEach((slot) => {
+      if (!slot?.children) return;
+      Array.from(slot.children).forEach((child) => {
+        if (child?.className && String(child.className).includes('inline-opt-exp')) {
+          child.remove();
+        }
+      });
+    });
+  };
+
+  const paintInline = () => {
+    clearInline();
+    const items = buildItems();
+    const hasOe = Array.isArray(customReasons)
+      ? customReasons.some((x) => String(x || '').trim())
+      : (Array.isArray(q.oe) && q.oe.some((x) => String(x || '').trim()));
+    const safeChosenIdx = chosenIdx >= 0 && chosenIdx < items.length ? chosenIdx : -1;
+    const rightIdx = items.findIndex((it) => it.isRight);
+    const shownTexts = new Set();
+
+    // 1) Compact inline explanation directly beneath the clicked option button
+    if (safeChosenIdx >= 0 && optionSlots[safeChosenIdx]) {
+      const chosenItem = items[safeChosenIdx];
+      const chosenReason = chosenItem.exp || (ok ? (q.e || 'Doğru seçenek.') : 'Bu seçenek doğru değil.');
+      shownTexts.add(chosenReason);
+      const inlineBox = el('div', '', 'inline-opt-exp ' + (ok ? 'is-ok' : 'is-bad'), optionSlots[safeChosenIdx]);
+      inlineBox.setAttribute('role', 'status');
+      inlineBox.setAttribute('aria-live', 'polite');
+      const headLine = el('span', ok ? '✓ Doğru' : '✗ Yanlış', 'inline-verdict', inlineBox);
+      if (verdictNote) el('span', ' · ' + verdictNote, 'inline-note', headLine);
+      el('span', ' — ', 'inline-sep', inlineBox);
+      const expSpan = el('span', '', 'inline-reason', inlineBox);
+      renderRich(expSpan, chosenReason);
+    }
+
+    // 2) If wrong, brief 1-line reason directly beneath the correct option button
+    if (!ok && rightIdx >= 0 && rightIdx !== safeChosenIdx && optionSlots[rightIdx]) {
+      const rightItem = items[rightIdx];
+      const rightReason = rightItem.exp || q.e || 'Doğru seçenek.';
+      shownTexts.add(rightReason);
+      const briefBox = el('div', '', 'inline-opt-exp is-ok brief', optionSlots[rightIdx]);
+      el('span', '✓ Doğru: ', 'inline-verdict', briefBox);
+      const rSpan = el('span', '', 'inline-reason', briefBox);
+      renderRich(rSpan, rightReason);
+    }
+
+    // 3) Single collapsed "Detay" toggle holding secondary info & actions
+    if (!detailParent) return;
+    detailParent.textContent = '';
+
+    const otherItems = (hasOe && !hideOtherOpts)
+      ? items.filter((_, idx) => idx !== safeChosenIdx && idx !== rightIdx)
+      : [];
+    const showMainE = Boolean(q.e && !shownTexts.has(String(q.e).trim()));
+    const canOnlyDoc = Boolean(q.docId && S.filterDocId !== q.docId && (S.lib?.length || 0) > 1);
+    const canOpenOrigin = Boolean(q.sourceCourseId !== undefined && q.sourceCourseId !== (S.folder || ''));
+    const hasDetailContent = Boolean(q.src || showMainE || (!hasOe && !customReasons) || otherItems.length || showStudyActions || canOnlyDoc || canOpenOrigin);
+    if (!hasDetailContent) return;
+
+    const wrap = el('div', '', 'inline-detail', detailParent);
+    const toggleBtn = el('button', isOpen ? 'Detay ▴' : 'Detay ▾', 'small oe-toggle', wrap);
+    toggleBtn.type = 'button';
+    toggleBtn.dataset.oeToggle = '1';
+    toggleBtn.setAttribute('aria-expanded', String(isOpen));
+
+    const body = el('div', '', 'inline-detail-body', wrap);
+    body.hidden = !isOpen;
+
+    toggleBtn.onclick = () => {
+      isOpen = !isOpen;
+      body.hidden = !isOpen;
+      toggleBtn.setAttribute('aria-expanded', String(isOpen));
+      toggleBtn.textContent = isOpen ? 'Detay ▴' : 'Detay ▾';
+    };
+
+    if (q.src) {
+      el('div', '📄 ' + q.src, 'hint mono', body);
+    }
+    if (showMainE) {
+      const noteP = el('p', '', 'inline-detail-note', body);
+      renderRich(noteP, q.e);
+    }
+    if (otherItems.length) {
+      const list = el('div', '', 'inline-other-list', body);
+      otherItems.forEach((it) => {
+        const row = el('div', '', 'inline-other-row', list);
+        const lbl = el('strong', it.text + ': ', '', row);
+        void lbl;
+        const rSp = el('span', '', '', row);
+        renderRich(rSp, it.exp || 'Bu seçenek doğru değil.');
+      });
+    }
+
+    if (!hasOe && !customReasons) {
+      const aiRow = el('div', '', 'row', body);
+      const aiBtn = el('button', '✨ Diğer şıkları AI ile açıkla', 'small', aiRow);
+      aiBtn.type = 'button';
+      const stMsg = el('span', '', 'hint', aiRow);
+      stMsg.setAttribute('aria-live', 'polite');
+      aiBtn.onclick = async () => {
+        aiBtn.disabled = true;
+        stMsg.textContent = 'Üretiliyor…';
+        const ac = beginAbort();
+        try {
+          await explainQuestionOptions(q, { signal: ac?.signal });
+          if (!wrap.isConnected) return;
+          isOpen = true;
+          paintInline();
+        } catch (err) {
+          if (!wrap.isConnected) return;
+          aiBtn.disabled = false;
+          if (err?.code === 'auth' || err?.code === 'referrer' || err?.code === 'unavailable') {
+            S.nav.openSettings?.('ai-box');
+          }
+          stMsg.textContent = aiErrorMsg(err, 'Açıklama alınamadı.');
+        } finally {
+          endAbort(ac);
+        }
+      };
+    }
+
+    if (showStudyActions || canOnlyDoc || canOpenOrigin) {
+      const actRow = el('div', '', 'inline-detail-actions', body);
+      if (showStudyActions) {
+        const starBtn = el('button', q.starred ? '★ Yıldızlı' : '☆ Yıldızla', 'small', actRow);
+        starBtn.type = 'button';
+        starBtn.setAttribute('aria-pressed', String(Boolean(q.starred)));
+        starBtn.onclick = async () => {
+          q.starred = !q.starred;
+          starBtn.textContent = q.starred ? '★ Yıldızlı' : '☆ Yıldızla';
+          starBtn.setAttribute('aria-pressed', String(Boolean(q.starred)));
+          await syncQuestionAcrossStores(q);
+        };
+
+        const cardBtn = el('button', '🃏 Kart yap', 'small', actRow);
+        cardBtn.type = 'button';
+        cardBtn.onclick = async () => {
+          if (!Array.isArray(S.pairs)) S.pairs = [];
+          const term = (q.t && q.t !== 'Genel' ? q.t : String(q.q).replace(/\s+/g, ' ').slice(0, 42)).trim();
+          const def = (String(q.o[q.a]) + (q.e ? ' — ' + String(q.e).slice(0, 100) : '')).trim();
+          const dup = S.pairs.some((p) => String(p?.[0] || '').toLocaleLowerCase('tr') === term.toLocaleLowerCase('tr') && String(p?.[1] || '').toLocaleLowerCase('tr') === def.toLocaleLowerCase('tr'));
+          if (!dup) {
+            S.pairs.unshift([term, def]);
+            await saveActiveDeck();
+          }
+          playSound('flip');
+          cardBtn.disabled = true;
+          cardBtn.textContent = dup ? '✓ Var' : '✓ Eklendi';
+        };
+
+        const simBtn = el('button', '🔁 Benzer soru', 'small', actRow);
+        simBtn.type = 'button';
+        const simStatus = el('span', '', 'hint', actRow);
+        simStatus.setAttribute('aria-live', 'polite');
+        simBtn.onclick = async () => {
+          simBtn.disabled = true;
+          simStatus.textContent = 'Üretiliyor…';
+          const ac = beginAbort();
+          try {
+            const fresh = await generateSimilarQuestion(q, { signal: ac?.signal });
+            if (!actRow.isConnected) return;
+            simStatus.textContent = '';
+            simBtn.textContent = '▶ Çöz';
+            simBtn.disabled = false;
+            simBtn.className = 'main';
+            simBtn.onclick = () => round([fresh], 3, 1, 'Benzer Soru', 'golem');
+          } catch (err) {
+            if (!actRow.isConnected) return;
+            simBtn.disabled = false;
+            if (err?.code === 'auth' || err?.code === 'referrer' || err?.code === 'unavailable') {
+              S.nav.openSettings?.('ai-box');
+            }
+            simStatus.textContent = aiErrorMsg(err, 'Benzer soru üretilemedi.');
+          } finally {
+            endAbort(ac);
+          }
+        };
+      }
+      if (canOnlyDoc) {
+        const onlyBtn = el('button', '📄 Sadece bu doküman', 'small', actRow);
+        onlyBtn.type = 'button';
+        onlyBtn.onclick = () => {
+          applyCourseFilter({ docId: q.docId, topic: '' });
+          round(S.qs, 4, 1, q.docName || 'Doküman', 'golem');
+        };
+      }
+      if (canOpenOrigin) {
+        const origBtn = el('button', `📁 ${q.sourceCourseName || 'Genel'}`, 'small', actRow);
+        origBtn.type = 'button';
+        origBtn.onclick = () => S.nav.openFolder?.(q.sourceCourseId);
+      }
+    }
+  };
+
+  paintInline();
+  return detailParent;
+}
+
 export function renderAnswerExplainBox({
   q,
   pairedOpts = null,
@@ -822,7 +1055,9 @@ function ask() {
   $('game').append(makeSpeakControls(() => s.q + '. ' + s.o.join(', ')));
   const right = s.o[s.a];
   let pairedOpts = [];
+  let optionSlots = [];
   let explainSlot = null;
+  let nextRow = null;
   const extra = [];
   const status = $('game').querySelector('.hp:not(.shield):not(.combo-bar) + p');
   const qStartAt = Date.now();
@@ -911,22 +1146,25 @@ function ask() {
       if (status) status.textContent = battleState();
       verdictNote = (absorbed ? '🪨 Zırhlı Golem ilk hatayı emdi (0 can kaybı)' : dmg > 1 ? 'Boss ağır darbe (-2 can)' : 'Iskaladın') + (S.lives > 0 ? ' · Tekrar gelecek' : '');
     }
-    if (s.type !== 'order' && explainSlot) {
-      renderAnswerExplainBox({
+    if (s.type !== 'order' && optionSlots.length) {
+      const chosenIdx = pairedOpts.findIndex((p) => p.text === String(pickedText ?? chosenBtn?.textContent ?? ''));
+      attachInlineOptionExplanations({
         q: s,
         pairedOpts,
-        pickedText,
+        optionSlots,
+        chosenIdx,
         ok,
         verdictNote,
-        parent: explainSlot,
-        showStudyActions: !ok
+        detailParent: explainSlot,
+        showStudyActions: true,
+        defaultOpen: getAutoExpandOE()
       });
     } else {
       const fb = el('p', '', ok ? 'crit-msg' : '');
       renderRich(fb, verdictNote + (s.e ? ' · ' + s.e : ''));
       fb.setAttribute('aria-live', 'polite');
     }
-    const next = el('button', 'Devam et', 'main');
+    const next = el('button', 'Devam et', 'main', nextRow || $('game'));
     next.dataset.next = '1';
     next.onclick = ask;
     next.focus({ preventScroll: true });
@@ -963,10 +1201,13 @@ function ask() {
     };
   } else {
     const optsBox = el('div', '', 'opts-box');
-    explainSlot = el('div', '', 'answer-explain-slot');
+    nextRow = el('div', '', 'next-action-row');
+    explainSlot = el('div', '', 'inline-detail-slot');
     pairedOpts = shuffleOptionsWithExplanations(s);
     optionButtons = pairedOpts.map((item, i) => {
-      const b = el('button', item.text, '', optsBox);
+      const slot = el('div', '', 'opt-slot', optsBox);
+      optionSlots.push(slot);
+      const b = el('button', item.text, '', slot);
       b.dataset.n = i + 1;
       b.onclick = () => {
         optionButtons.forEach((x, idx) => { x.disabled = true; if (pairedOpts[idx]?.isRight) x.className = 'ok'; });
@@ -1189,17 +1430,20 @@ export function exam(seconds = 600) {
     renderRich(eq, q.q);
     body.append(makeSpeakControls(() => q.q + '. ' + st.pairedOpts.map((x) => x.text).join(', ')));
     const optsBox = el('div', '', 'opts-box', body);
-    const explainSlot = el('div', '', 'answer-explain-slot', body);
+    const explainSlot = el('div', '', 'inline-detail-slot', body);
+    const optionSlots = [];
     const paintExamExplain = () => {
-      explainSlot.textContent = '';
-      if (!st.answered) return;
-      renderAnswerExplainBox({
+      if (!st.answered) { explainSlot.textContent = ''; return; }
+      const chosenIdx = st.pairedOpts.findIndex((x) => x.text === st.picked);
+      attachInlineOptionExplanations({
         q,
         pairedOpts: st.pairedOpts,
-        pickedText: st.picked,
+        optionSlots,
+        chosenIdx,
         ok: st.picked === q.o[q.a],
-        parent: explainSlot,
-        showStudyActions: false
+        detailParent: explainSlot,
+        showStudyActions: true,
+        defaultOpen: getAutoExpandOE()
       });
     };
     const btns = st.pairedOpts.map((item, i) => {
@@ -1208,7 +1452,9 @@ export function exam(seconds = 600) {
         if (item.isRight) cls = 'ok';
         else if (st.picked === item.text) cls = 'bad';
       } else if (st.picked === item.text) cls = 'sel';
-      const b = el('button', item.text, cls, optsBox);
+      const slot = el('div', '', 'opt-slot', optsBox);
+      optionSlots.push(slot);
+      const b = el('button', item.text, cls, slot);
       b.dataset.n = i + 1;
       b.disabled = Boolean(st.answered);
       b.onclick = () => {
@@ -1438,37 +1684,57 @@ export function adventure(route) {
       renderQuestionMeta(q, panel);
       add('p', `${q.q} → “${shown}”`);
       const mOpts = el('div', '', 'opts-box', panel);
-      const mExplain = el('div', '', 'answer-explain-slot', panel);
+      const mNextRow = el('div', '', 'next-action-row', panel);
+      const mExplain = el('div', '', 'inline-detail-slot', panel);
+      const mSlots = [];
+      const mRightReason = truth
+        ? (q.e || `Doğru eşleşme: ${q.o[q.a]}.`)
+        : `Doğrusu “${q.o[q.a]}” olmalıydı.` + (q.e ? ` (${q.e})` : '');
+      const mPaired = [
+        { text: 'Doğru', isRight: truth, origIdx: 0 },
+        { text: 'Yanlış', isRight: !truth, origIdx: 1 }
+      ];
+      const mReasons = [
+        truth ? mRightReason : `Bu ifade yanlış. ${mRightReason}`,
+        !truth ? mRightReason : `Bu ifade doğruydu: ${q.o[q.a]}.`
+      ];
       const mBtns = [['Doğru', true], ['Yanlış', false]].map(([lbl, val], i) => {
-        const b = el('button', lbl, 'fork', mOpts);
+        const slot = el('div', '', 'opt-slot', mOpts);
+        mSlots.push(slot);
+        const b = el('button', lbl, 'fork', slot);
         b.dataset.n = i + 1;
         b.onclick = () => {
           const ok = val === truth;
-          mBtns.forEach((x) => { x.disabled = true; });
-          b.className = 'fork ' + (ok ? 'ok' : 'bad');
+          mBtns.forEach((x, idx) => { x.disabled = true; if (mPaired[idx].isRight) x.className = 'fork ok'; });
+          if (!ok) b.className = 'fork bad';
           track(q, ok);
           let vNote = '';
           if (ok) {
             addXP(60); relics.xp++; playSound('crit');
-            vNote = '+60 XP ve +25% XP taşı kazandın!';
+            vNote = '+60 XP ve +25% XP taşı!';
           } else if (relics.shield > 0) {
             relics.shield--; playSound('shield');
-            vNote = '🛡️ Demir Kalkan hasarı engelledi!';
+            vNote = '🛡️ Kalkan engelledi';
           } else {
             hearts--; playSound('miss');
-            vNote = 'Yanlış! -1 can.';
+            vNote = '-1 can';
           }
-          renderAnswerExplainBox({
+          attachInlineOptionExplanations({
             q,
-            pickedText: truth ? q.o[q.a] : shown,
+            pairedOpts: mPaired,
+            optionSlots: mSlots,
+            chosenIdx: i,
             ok,
             verdictNote: vNote,
-            parent: mExplain,
-            showStudyActions: !ok
+            detailParent: mExplain,
+            showStudyActions: true,
+            defaultOpen: false,
+            customReasons: mReasons,
+            hideOtherOpts: true
           });
           paintRelics();
           at++; pos = n; visited.add(pos.key); paintFog();
-          const nxt = add('button', 'Devam et', 'main');
+          const nxt = el('button', 'Devam et', 'main', mNextRow);
           nxt.dataset.next = '1';
           nxt.onclick = () => (hearts > 0 && at < last ? choose() : finishAdventure());
           nxt.focus({ preventScroll: true });
@@ -1542,9 +1808,13 @@ export function adventure(route) {
     renderRich(qp, q.q);
     panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     const optsBox = el('div', '', 'opts-box', panel);
-    const explainSlot = el('div', '', 'answer-explain-slot', panel);
+    const nextRow = el('div', '', 'next-action-row', panel);
+    const explainSlot = el('div', '', 'inline-detail-slot', panel);
+    const optionSlots = [];
     const buttons = pairedOpts.map((item, i) => {
-      const b = el('button', item.text, '', optsBox);
+      const slot = el('div', '', 'opt-slot', optsBox);
+      optionSlots.push(slot);
+      const b = el('button', item.text, '', slot);
       b.dataset.n = i + 1;
       b.onclick = () => {
         buttons.forEach((x, idx) => { x.disabled = true; if (pairedOpts[idx]?.isRight) x.className = 'ok'; });
@@ -1589,16 +1859,18 @@ export function adventure(route) {
           }
           paintRelics();
         }
-        renderAnswerExplainBox({
+        attachInlineOptionExplanations({
           q,
           pairedOpts,
-          pickedText: item.text,
+          optionSlots,
+          chosenIdx: i,
           ok,
           verdictNote: text,
-          parent: explainSlot,
-          showStudyActions: !ok
+          detailParent: explainSlot,
+          showStudyActions: true,
+          defaultOpen: getAutoExpandOE()
         });
-        const next = add('button', 'Devam et', 'main');
+        const next = el('button', 'Devam et', 'main', nextRow);
         next.dataset.next = '1';
         next.onclick = () => {
           if (hearts > 0 && at < last) return then();

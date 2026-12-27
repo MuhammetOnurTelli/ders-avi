@@ -9,7 +9,7 @@ import {
   loadFolderState, updateNote, renameDocument, moveDocumentToCourse, moveDocumentsToCourse,
   copyDocumentsToCourse, deleteNote, listNotes, listAllNotes, listAllSets,
   kvSet, currentStreak, saveCourseMeta, getStorageEstimate, formatBytes,
-  exportBackupV2, inspectBackup, applyBackup,
+  exportBackupV2, inspectBackup, applyBackup, deriveDocTitle,
   formatDeckJSON, formatDeckMarkdown, formatDeckCSV, triggerDownload
 } from './db.js';
 import { day } from './state.js';
@@ -137,7 +137,7 @@ export function renderStudioSide() {
     (S.lib || []).forEach((d) => {
       const opt = document.createElement('option');
       opt.value = d.id;
-      opt.textContent = `${d.title} (${d.qCount || 0})`;
+      opt.textContent = `${deriveDocTitle(d)} (${d.qCount || 0})`;
       opt.selected = d.id === S.filterDocId;
       docSel.append(opt);
     });
@@ -280,7 +280,7 @@ export function showLib() {
   el('h2', S.lib.length ? `Ders Kütüphanesi (${S.lib.length} doküman)` : 'Ders Kütüphanesi', '', head);
   const headRight = el('div', '', 'row', head);
   headRight.style.margin = '0';
-  const selToggle = el('button', selectMode ? '✓ Seçim modunu kapat' : '☑ Seçim modu', selectMode ? 'main' : 'small', headRight);
+  const selToggle = el('button', selectMode ? '✓ Seçim bitti' : '☑ Seç', selectMode ? 'main' : 'small', headRight);
   selToggle.type = 'button';
   selToggle.setAttribute('aria-pressed', String(selectMode));
   selToggle.onclick = () => {
@@ -288,10 +288,9 @@ export function showLib() {
     if (!selectMode) selectedDocIds.clear();
     showLib();
   };
-  const crossBtn = el('button', '📂 Tüm derslerden seç / Ortak Ders', 'small', headRight);
+  const crossBtn = el('button', 'Ortak Ders', 'small', headRight);
   crossBtn.type = 'button';
   crossBtn.onclick = () => openTransferModal(true);
-  renderQuotaBadge(headRight);
 
   if (selectMode && S.lib.length) {
     renderBulkBar(box);
@@ -458,6 +457,7 @@ function renderNoteList(container) {
   }
 
   filtered.forEach((n) => {
+    const displayTitle = deriveDocTitle(n);
     const isSel = selectedDocIds.has(n.id);
     const card = document.createElement('div');
     card.className = 'note-card' + (n.pinned ? ' pinned' : '') + (isSel ? ' selected' : '');
@@ -467,7 +467,7 @@ function renderNoteList(container) {
       const chk = document.createElement('input');
       chk.type = 'checkbox';
       chk.checked = isSel;
-      chk.setAttribute('aria-label', `${n.title || 'Doküman'} seç`);
+      chk.setAttribute('aria-label', `${displayTitle} seç`);
       chk.onchange = () => {
         if (chk.checked) selectedDocIds.add(n.id);
         else selectedDocIds.delete(n.id);
@@ -475,7 +475,7 @@ function renderNoteList(container) {
       };
       chkWrap.append(chk);
     }
-    const tBtn = el('button', (n.pinned ? '📌 ' : '') + (n.title || 'Doküman'), 'note-title', titleRow);
+    const tBtn = el('button', (n.pinned ? '📌 ' : '') + displayTitle, 'note-title', titleRow);
     tBtn.type = 'button';
     tBtn.onclick = () => {
       if (previewOpenIds.has(n.id)) previewOpenIds.delete(n.id);
@@ -544,7 +544,7 @@ function renderNoteList(container) {
     const renBtn = el('button', 'Adlandır', 'small', moreRow);
     renBtn.type = 'button';
     renBtn.onclick = async () => {
-      const val = prompt('Yeni doküman adı:', n.title || '');
+      const val = prompt('Yeni doküman adı:', displayTitle);
       if (val === null || !val.trim()) return;
       await renameDocument(n.id, val.trim());
       await rebuildCoursePool(S.folder);
@@ -614,7 +614,7 @@ function renderNoteList(container) {
           moveOpenIds.delete(n.id);
           await rebuildCoursePool(S.folder);
           showLib();
-          say(`"${n.title}" → "${sel.value || 'Genel'}" dersine taşındı.`);
+          say(`"${displayTitle}" → "${sel.value || 'Genel'}" dersine taşındı.`);
         };
         mvRow.prepend(sel);
       }
@@ -990,7 +990,7 @@ function paintTransferList() {
     };
     const info = document.createElement('div');
     info.className = 'transfer-item-info';
-    el('strong', d.title || 'Doküman', '', info);
+    el('strong', deriveDocTitle(d), '', info);
     const meta = el('div', '', 'note-meta', info);
     el('span', d.folder || 'Genel', 'pill active', meta);
     if (d.sourceCourseName && d.sourceCourseName !== (d.folder || 'Genel')) {

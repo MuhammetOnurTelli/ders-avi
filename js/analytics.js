@@ -10,7 +10,7 @@ import { dueList, validStats, estimateRetention, getForgottenItems, getTopicMast
 import { round, menu, cards } from './games.js';
 import { playSound } from './audio.js';
 
-export const SW_CACHE_VERSION = 'ders-avi-v20';
+export const SW_CACHE_VERSION = 'ders-avi-v21';
 const SPRINT_CFG_STORAGE = 'sprint_cfg';
 
 function svgEl(tag, attrs, parent, text) {

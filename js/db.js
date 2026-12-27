@@ -217,6 +217,60 @@ export async function listAllChunks() {
 }
 
 // === Notes Library v2 ===
+export function isBareNumericTitle(str) {
+  const s = String(str || '').trim();
+  if (!s) return true;
+  return /^[\s\[\(]*(sayfa\s*)?\d+([.\-–—)\]]*\s*)$/i.test(s);
+}
+
+function firstMeaningfulHeading(raw) {
+  const lines = String(raw || '').split(/\r?\n/);
+  for (const line of lines) {
+    const cleaned = line
+      .replace(/\[sayfa\s*\d+\]/gi, ' ')
+      .replace(/^[\s•\-*#\d.)]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length >= 4 && /\p{L}{3,}/u.test(cleaned)) {
+      return cleaned.slice(0, 64);
+    }
+  }
+  return '';
+}
+
+const NUMERIC_STEM_FILE_RE = /^\d+\.(pdf|txt|md|png|jpe?g|webp)$/i;
+
+export function deriveDocTitle({
+  title = '',
+  fileName = '',
+  text = '',
+  preview = '',
+  docType = 'note'
+} = {}) {
+  const t = String(title || '').trim();
+  const f = String(fileName || '').trim();
+  const heading = firstMeaningfulHeading(text || preview);
+  const pickWithHeading = (name) => {
+    if (NUMERIC_STEM_FILE_RE.test(name) && heading) {
+      return `${name} — ${heading}`.slice(0, 80);
+    }
+    return name.slice(0, 80);
+  };
+  if (!isBareNumericTitle(t)) return pickWithHeading(t);
+  if (!isBareNumericTitle(f)) return pickWithHeading(f);
+  if (heading) return heading.slice(0, 80);
+  if (f) return f.slice(0, 80);
+  if (docType === 'pdf') return 'PDF Dokümanı';
+  if (docType === 'image') return 'Fotoğraf Notu';
+  return 'Ders Notu';
+}
+
+function normalizeDocRecord(row) {
+  if (!row || typeof row !== 'object') return row;
+  if (!isBareNumericTitle(row.title)) return row;
+  return { ...row, title: deriveDocTitle(row) };
+}
+
 export async function listNotes(folder = S.folder) {
   let rows = [];
   if (idb) {
@@ -227,15 +281,19 @@ export async function listNotes(folder = S.folder) {
   } else {
     rows = [...memStore.notes.values()].filter((n) => (n.folder || '') === (folder || ''));
   }
+  rows = rows.map(normalizeDocRecord);
   rows.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
   return rows;
 }
 
 export async function listAllNotes() {
+  let rows = [];
   if (idb) {
-    try { return await idbGetAll('notes'); } catch {}
+    try { rows = await idbGetAll('notes'); } catch { rows = [...memStore.notes.values()]; }
+  } else {
+    rows = [...memStore.notes.values()];
   }
-  return [...memStore.notes.values()];
+  return rows.map(normalizeDocRecord);
 }
 
 export async function getNoteById(id) {
@@ -243,10 +301,11 @@ export async function getNoteById(id) {
   if (idb) {
     try {
       const n = await idbOp('notes', 'readonly', (s) => s.get(id));
-      if (n) return n;
+      if (n) return normalizeDocRecord(n);
     } catch {}
   }
-  return memStore.notes.get(id) || null;
+  const mem = memStore.notes.get(id);
+  return mem ? normalizeDocRecord(mem) : null;
 }
 
 export async function ensureCourseExists(rawName) {
@@ -288,13 +347,18 @@ export async function saveDocument({
   const stats = noteStats(cleanText);
   const now = Date.now();
   const safeType = ['pdf', 'txt', 'md', 'image', 'note'].includes(docType) ? docType : 'note';
-  const cleanTitle = (title || fileName || existing?.title || cleanText.replace(/\s+/g, ' ').slice(0, 56)).trim().slice(0, 80);
+  const cleanTitle = deriveDocTitle({
+    title: !isBareNumericTitle(title) ? title : (!isBareNumericTitle(existing?.title) ? existing.title : title),
+    fileName: fileName || existing?.fileName || '',
+    text: cleanText,
+    docType: safeType
+  });
   const chunkArr = Array.isArray(chunks) ? chunks : null;
   const note = existing
     ? {
         ...existing,
-        title: title ? title.trim().slice(0, 80) : existing.title,
-        fileName: fileName || existing.fileName || existing.title,
+        title: cleanTitle,
+        fileName: !isBareNumericTitle(fileName) ? fileName : (existing.fileName || cleanTitle),
         docType: safeType !== 'note' ? safeType : (existing.docType || 'note'),
         fileSize: fileSize || existing.fileSize || cleanText.length,
         pageCount: pageCount || existing.pageCount || 0,
