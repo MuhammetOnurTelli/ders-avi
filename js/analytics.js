@@ -10,7 +10,7 @@ import { dueList, validStats, estimateRetention, getForgottenItems, getTopicMast
 import { round, menu, cards } from './games.js';
 import { playSound } from './audio.js';
 
-export const SW_CACHE_VERSION = 'ders-avi-v11';
+export const SW_CACHE_VERSION = 'ders-avi-v12';
 const SPRINT_CFG_STORAGE = 'sprint_cfg';
 
 function svgEl(tag, attrs, parent, text) {
@@ -89,7 +89,7 @@ export function dashboard() {
     const hardBox = el('div', '', 'telegraph');
     const preview = hardTerms.slice(0, 6).join(', ') + (hardTerms.length > 6 ? '…' : '');
     el('div', `📌 Zorlandığın ${hardTerms.length} kavram: ${preview}`, '', hardBox);
-    const hasMatchingPair = Array.isArray(S.pairs) && S.pairs.some((p) => p && hardTerms.includes(p.t));
+    const hasMatchingPair = Array.isArray(S.pairs) && S.pairs.some((p) => Array.isArray(p) && hardTerms.includes(p[0]));
     if (hasMatchingPair) {
       const btn = el('button', 'Zorlandığın kavramları çalış', 'main', hardBox);
       btn.type = 'button';

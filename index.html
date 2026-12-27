@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@500;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./styles/base.css">
 <link rel="stylesheet" href="./styles/modes.css">
+<link rel="stylesheet" href="./styles/print.css" media="print">
 </head>
 <body>
 <main>
@@ -25,6 +26,13 @@
       <button id="sprint-toggle" type="button" aria-label="Sprint başlat veya duraklat">▶</button>
       <button id="sprint-reset" type="button" aria-label="Sprint sıfırla">↺</button>
     </div>
+    <button id="cmd-open" class="small" type="button" title="Komut Paleti (Ctrl+K)" aria-label="Komut Paleti">⌘K</button>
+    <select id="accent" class="small-sel" aria-label="Defter teması">
+      <option value="indigo">Çivit</option>
+      <option value="dusk">Mor</option>
+      <option value="forest">Orman</option>
+      <option value="sepia">Sepya</option>
+    </select>
     <button id="sound" class="small" type="button" aria-pressed="true">Ses açık</button>
     <button id="calm" class="small" type="button" aria-pressed="false">Okuma modu</button>
   </div>
@@ -42,7 +50,9 @@
 
 <section id="start">
   <p>Ders notunu ver, oyunlu çalışma destesine dönüşsün. Her doğru cevap canavara bir darbe.</p>
+  <div id="planner"></div>
   <div id="lib"></div>
+  <input type="file" id="deck-import" accept=".json,.dersavi.json" hidden>
 
   <h2>1. Dersini seç</h2>
   <div id="folders"></div>
@@ -106,6 +116,16 @@
 
 <section id="game" hidden></section>
 </main>
+<div id="cmd-palette" class="cmd-backdrop" hidden role="dialog" aria-modal="true" aria-label="Komut Paleti">
+  <div class="cmd-modal">
+    <div class="cmd-head">
+      <input id="cmd-input" type="search" placeholder="Komut, ders veya mod ara… (Ctrl+K)" aria-label="Komut ara">
+      <button id="cmd-close" class="small" type="button" aria-label="Kapat">Esc</button>
+    </div>
+    <div id="cmd-list" class="cmd-list" role="listbox"></div>
+  </div>
+</div>
+<section id="print-sheet" class="print-sheet" aria-hidden="true"></section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script type="module" src="./js/app.js"></script>

@@ -91,7 +91,18 @@ export const S = {
   libTag: '',
   storageBackend: 'init',
   migratedCount: 0,
-  // Navigation callbacks (registered by ui.js / games.js)
+  // v3 state
+  achievements: {},
+  bestiary: {
+    defeated: { golem: 0, octopus: 0, dragon: 0 },
+    bestStreak: 0,
+    bestBlitz: 0,
+    fastestBlitzMs: 0,
+    totalVictories: 0
+  },
+  examPlan: null,
+  confusions: [],
+  // Navigation callbacks (registered by app.js)
   nav: {
     showLib: () => {},
     showFolders: () => {},
@@ -101,7 +112,15 @@ export const S = {
     report: () => {},
     dashboard: () => {},
     exam: () => {},
-    load: () => {}
+    load: () => {},
+    feynman: () => {},
+    blindSpot: () => {},
+    cram24h: () => {},
+    achievements: () => {},
+    bestiary: () => {},
+    openPalette: () => {},
+    printSheet: () => {},
+    renderPlanner: () => {}
   }
 };
 
@@ -114,6 +133,11 @@ let viewSeq = 0;
 let activeAbort = null;
 export const activeIntervals = new Set();
 export const activeTimeouts = new Set();
+const viewCleanups = new Set();
+
+export function registerViewCleanup(fn) {
+  if (typeof fn === 'function') viewCleanups.add(fn);
+}
 
 export function abortInFlight() {
   if (activeAbort) {
@@ -129,6 +153,9 @@ export function resetView() {
   for (const id of activeTimeouts) clearTimeout(id);
   activeTimeouts.clear();
   abortInFlight();
+  for (const fn of viewCleanups) {
+    try { fn(); } catch {}
+  }
   try {
     document.querySelectorAll('.conf').forEach((n) => n.remove());
   } catch {}

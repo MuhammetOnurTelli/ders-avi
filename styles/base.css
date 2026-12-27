@@ -106,6 +106,17 @@ details { margin-top: 22px; padding-top: 8px; border-top: 1px dashed color-mix(i
   border-radius: 10px;
   background: var(--card);
 }
+.small-sel {
+  width: auto;
+  max-width: 112px;
+  margin: 0;
+  padding: 2px 6px;
+  font-size: .82rem;
+  font-weight: 800;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--card);
+}
 .sprint-pill {
   display: inline-flex;
   align-items: center;
@@ -299,7 +310,113 @@ button[aria-pressed=true] { background: var(--hi); color: #1d2f6f; }
   .sprint-pill { font-size: .8rem; padding: 2px 8px; }
 }
 
-/* === Reduced Motion & Okuma Modu (High Contrast) === */
+/* === Rich Media, TTS & Command Palette === */
+.code-blk {
+  margin: 8px 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 2px solid color-mix(in srgb, var(--ink) 40%, var(--rule));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--rule) 40%, var(--card));
+  font: 700 0.85rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+code.ic {
+  padding: 0 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--rule) 65%, var(--card));
+  font: 700 0.88em/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.math-expr {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  padding: 0 3px;
+}
+mark.hl-def {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--hi) 75%, transparent);
+  color: #1d2f6f;
+}
+.tts-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.tts-bar button.small { margin: 0; }
+.cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: start center;
+  padding: 12vh 14px 14px;
+  background: rgba(11, 15, 26, 0.55);
+}
+.cmd-modal {
+  width: min(520px, 100%);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 18px 40px #0005;
+}
+.cmd-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.cmd-head input { flex: 1; min-width: 0; }
+.cmd-head button.small { margin: 0; }
+.cmd-list { overflow-y: auto; display: grid; gap: 4px; }
+.cmd-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  font-size: .92rem;
+}
+.cmd-item[aria-selected=true],
+.cmd-item:hover {
+  background: var(--hi);
+  color: #1d2f6f;
+  border-color: #1d2f6f;
+}
+.print-sheet { display: none; }
+
+/* === Accent Themes (placed BEFORE data-calm so Okuma modu always wins) === */
+:root[data-accent=dusk] {
+  --bg: #3b2d4d;
+  --ink: #3b1f63;
+  --rule: #e4d9f7;
+  --margin: #b5179e;
+  --hi: #ffd166;
+}
+:root[data-accent=forest] {
+  --bg: #2f4235;
+  --ink: #1b4332;
+  --rule: #d5e8dc;
+  --margin: #c8553d;
+  --hi: #f4e285;
+}
+:root[data-accent=sepia] {
+  --bg: #8c7051;
+  --card: #faf3e0;
+  --ink: #4a3520;
+  --rule: #e8dcc2;
+  --margin: #a44a3f;
+  --hi: #ffe08a;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-accent=dusk]:not([data-theme=light]) { --bg: #211530; --card: #2d1f42; --ink: #f3ebff; --rule: #412f5c; --margin: #f08cff; }
+  :root[data-accent=forest]:not([data-theme=light]) { --bg: #16241b; --card: #1f3326; --ink: #ecf7ef; --rule: #2e4a38; --margin: #f4a261; }
+  :root[data-accent=sepia]:not([data-theme=light]) { --bg: #2b2118; --card: #382b1f; --ink: #f5ebd6; --rule: #4e3d2c; --margin: #e69a8d; }
+}
+
+/* === Reduced Motion & Okuma Modu (High Contrast Override) === */
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01s !important; transition: none !important; }
   #msg.wait::before { animation: none !important; }
@@ -317,7 +434,10 @@ button[aria-pressed=true] { background: var(--hi); color: #1d2f6f; }
 :root[data-calm] .backup-preview,
 :root[data-calm] .sprint-pill,
 :root[data-calm] .sprint-cfg,
+:root[data-calm] .code-blk,
+:root[data-calm] .cmd-modal,
 :root[data-calm] button.main { border-color: var(--ink); }
+:root[data-calm] mark.hl-def { background: var(--hi); color: #0b0f1a; border: 1px solid var(--ink); }
 :root[data-calm] .sprint-pill.work { background: var(--hi); color: #0b0f1a; }
 :root[data-calm] .sprint-pill.break { background: #b2f2bb; color: #0b0f1a; }
 :root[data-calm] .diag-item strong,

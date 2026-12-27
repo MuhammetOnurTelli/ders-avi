@@ -7,6 +7,10 @@ import { menu, round, report, reloadPart, exam } from './games.js';
 import { showLib, showFolders, openFolder, initAIPanel, initBackupUI } from './ui.js';
 import { dashboard, initSprintTimer, initDiagnostics, refreshDiagnostics } from './analytics.js';
 import { isMuted, setMuted, playSound } from './audio.js';
+import {
+  feynman, blindSpotHunter, cram24h, achievementsView, renderPlanner,
+  initAccentTheme, initCommandPalette, openPalette, printStudySheet, importShareDeckFile
+} from './v3.js';
 
 // Register cross-module navigation callbacks
 registerNav({
@@ -18,7 +22,15 @@ registerNav({
   report,
   dashboard,
   exam,
-  load: loadDeck
+  load: loadDeck,
+  feynman,
+  blindSpot: blindSpotHunter,
+  cram24h,
+  achievements: achievementsView,
+  bestiary: achievementsView,
+  openPalette,
+  printSheet: printStudySheet,
+  renderPlanner
 });
 
 function counted() {
@@ -133,8 +145,24 @@ function bindEvents() {
     $('go').disabled = $('file').disabled = false;
   };
 
-  // Global keyboard shortcuts: 1-4 answers/ratings, Space/Enter flip/next, E/K/B confidence, Esc menu
+  if ($('cmd-open')) $('cmd-open').onclick = openPalette;
+  if ($('deck-import')) {
+    $('deck-import').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (f) await importShareDeckFile(f);
+      e.target.value = '';
+    };
+  }
+
+  // Global keyboard shortcuts: Ctrl/Cmd+K palette, 1-4 answers/ratings, Space/Enter flip/next, E/K/B confidence, Esc menu
   document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openPalette();
+      return;
+    }
+    const paletteOpen = $('cmd-palette') && !$('cmd-palette').hidden;
+    if (paletteOpen) return;
     if (e.ctrlKey || e.metaKey || e.altKey || $('game').hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     if (e.key === 'Escape') {
       const back = $('game').querySelector('button[data-back="1"]:enabled');
@@ -164,6 +192,8 @@ function bindEvents() {
 
 async function boot() {
   bindEvents();
+  initAccentTheme();
+  initCommandPalette();
   initSprintTimer();
   initAIPanel();
   initBackupUI();
@@ -171,6 +201,7 @@ async function boot() {
   await initDB();
   showLib();
   showFolders();
+  renderPlanner();
   refreshDiagnostics();
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

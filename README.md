@@ -1,24 +1,27 @@
-# Ders Avı (v2)
+# Ders Avı (v3)
 
-Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çalışma platformu. Çizgili defter estetiğini, mor canavar maskotunu, Türkçe arayüzü, açık/koyu temayı, **Okuma modu**nu (`data-calm`) ve `1–4` klavye kısayollarını koruyarak **IndexedDB**, **PDF sayfa aralığı / OCR**, **Sınav Simülasyonu**, **Canavar Savaşı v2**, **Macera Haritası v2**, **Ustalık Paneli** ve **Pomodoro / Sprint** sayacını ekler.
+Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çalışma platformu. Çizgili defter estetiğini, mor canavar maskotunu, Türkçe arayüzü, açık/koyu temayı, **Okuma modu**nu (`data-calm`) ve `1–4` klavye kısayollarını koruyarak **IndexedDB**, **PDF sayfa aralığı / OCR**, **Sınav Simülasyonu**, **Canavar Savaşı v2**, **Macera Haritası v2**, **Ustalık Paneli**, **Pomodoro / Sprint**, **Sınav Takvimi & Son 24 Saat**, **Feynman Modu (`tr-TR` sesle anlatma)**, **Kör Nokta Avcısı**, **Kod/Matematik + Sesli Oku (TTS)**, **Başarımlar & Canavar Koleksiyonu**, **Komut Paleti (`Ctrl+K`)**, **`.dersavi.json` deste paylaşımı** ve **yazdırılabilir çalışma kâğıdı** özelliklerini sunar.
 
-## Mimari (v2 Modüler Yapı)
+## Mimari (v3 Modüler Yapı)
 
-- `index.html` — Semantik uygulama kabuğu
-- `styles/base.css` — Tema, çizgili defter estetiği, formlar, mobil taban ve `data-calm` yüksek kontrast stilleri
-- `styles/modes.css` — Oyun modları, kalkan/Faz 2, macera/kavram haritaları, Leitner kutuları ve ustalık paneli stilleri
-- `js/state.js` — Ortak durum, güvenli zamanlayıcılar (`setSafeInterval` / `setSafeTimeout`), `AbortController` yaşam döngüsü ve hatırlama tahmini
-- `js/db.js` — IndexedDB (`ders-avi-v2` v2: `kv`, `notes`, `sets`, `chunks`, `sessions`) + `localStorage`/bellek yedek katmanı, v1→v2 geçişi, etiketli/sabitlenen not kütüphanesi, oturum günlüğü, Yedek v2 (birleştirme/üzerine yazma + önizleme) ve JSON/Markdown/CSV (UTF-8 BOM) dışa aktarma
-- `js/sr.js` — Aralıklı tekrar (Leitner), konu ustalığı, unutulma riski tespiti ve kavram görülme durumu
+- `index.html` — Semantik uygulama kabuğu, komut paleti ve yazdırılabilir şablon
+- `styles/base.css` — Tema, 4 defter vurgusu (Çivit / Mor / Orman / Sepya), çizgili defter estetiği, kod/matematik/TTS, komut paleti ve `data-calm` yüksek kontrast geçersiz kılması
+- `styles/modes.css` — Oyun modları, Sınav Takvimi, Feynman, Başarımlar, Canavar Koleksiyonu, Leitner kutuları ve ustalık paneli stilleri
+- `styles/print.css` — `@media print` çalışma kâğıdı ve kesilebilir bilgi kartı stilleri
+- `js/state.js` — Ortak durum, güvenli zamanlayıcılar (`setSafeInterval` / `setSafeTimeout`), görünüm temizleme (`registerViewCleanup` → TTS/STT iptali) ve `AbortController` yaşam döngüsü
+- `js/db.js` — IndexedDB (`ders-avi-v2` v2: `kv`, `notes`, `sets`, `chunks`, `sessions`) + `localStorage`/bellek yedek katmanı, v1→v2 geçişi, Sınav Takvimi / karışıklık / başarım / koleksiyon kaydı, Yedek v2 ve JSON/Markdown/CSV dışa aktarma
+- `js/sr.js` — Aralıklı tekrar (Leitner), konu ustalığı, unutulma riski tespiti, kavram görülme durumu ve kavram karıştırma kaydı (`recordConfusion`)
 - `js/audio.js` — Web Audio API dokunsal ses efektleri (`data-calm` ve `prefers-reduced-motion` uyumlu)
-- `js/ai.js` — Düzen-duyarlı PDF çıkarıcı, sayfa aralığı seçimi, isteğe bağlı kanvas OCR (sayfa başına en-boy korumalı ve 8 sayfa sınırlı), Gemini/Claude istemcisi (geri çekilme/retry, `responseSchema`, JSON onarım + `salvage`), `resetAI()` ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `order`)
-- `js/games.js` — Canavar Savaşı v2 (kalkan, Faz 2, boss uyarısı, seri çarpanı), Sınav Simülasyonu + Zayıf Halka Paketi, Macera v2 (tooltip, sis, yadigâr, rozet), Bilgi Kartları v2 (Leitner 5 kutu), Eşleştirme v2, Yıldırım, Kavram Haritası, Açık Uçlu, Öğretmen, Özet ve Konu Raporu
-- `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma), ders klasörleri, Yapay Zekâ ayarları ve Yedek v2 arayüzü
-- `js/analytics.js` — Konu Ustalık Paneli (KPI kartları, tıklanabilir ısı haritası, SVG ustalık çubukları, oturum trend grafiği, unutulma riski uyarıları), kalıcı Pomodoro/Sprint sayacı (`aria-live` destekli) ve Sistem tanılama paneli
-- `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`1–4`, `Space`/`Enter`, `E`/`K`/`B`, `Esc`) ve Service Worker kaydı
-- `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi, loopback `Host` kontrolü ve anahtar redaksiyonu)
+- `js/rich.js` — Çevrimdışı güvenli kod/matematik/vurgu oluşturucu (`renderRich`, `innerHTML` yok) ve Web Speech API TTS (`0.8x–1.5x`) + Türkçe (`tr-TR`) STT
+- `js/ai.js` — Düzen-duyarlı PDF çıkarıcı, sayfa aralığı seçimi, isteğe bağlı kanvas OCR, Gemini/Claude istemcisi (geri çekilme/retry, `responseSchema`, JSON onarım + `salvage`), `resetAI()` ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `order`)
+- `js/v3.js` — Sınav Takvimi, Son 24 Saat Hızlı Tekrar, Feynman Modu, Kör Nokta Avcısı, Başarımlar & Canavar Koleksiyonu, tema seçici, `.dersavi.json` deste paylaşımı/içe aktarma, yazdırma ve Komut Paleti (`Ctrl+K` / `Cmd+K`)
+- `js/games.js` — Canavar Savaşı v2, Sınav Simülasyonu + Zayıf Halka Paketi, Macera v2, Bilgi Kartları v2 (Leitner 5 kutu), Eşleştirme v2, Yıldırım v2, Kavram Haritası, Açık Uçlu, Öğretmen, Özet ve Konu Raporu
+- `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma/paylaşma), ders klasörleri, Yapay Zekâ ayarları ve Yedek v2 arayüzü
+- `js/analytics.js` — Konu Ustalık Paneli (KPI kartları, tıklanabilir ısı haritası, SVG ustalık çubukları, oturum trend grafiği), kalıcı Pomodoro/Sprint sayacı ve Sistem tanılama paneli
+- `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`Ctrl+K`/`Cmd+K`, `1–4`, `Space`/`Enter`, `E`/`K`/`B`, `Esc`) ve Service Worker kaydı
+- `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi — **21** rota, loopback `Host` kontrolü ve anahtar redaksiyonu)
 - `manifest.webmanifest` — PWA tanımı (`any` + `maskable` ikonlar, `orientation: any`, göreli `./` yolları)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v11`, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v12`, **20** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

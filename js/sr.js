@@ -2,7 +2,7 @@
 // weak-spot detection, and concept seen-state tracking.
 
 import { S, day, hash, qid, validQuestion, estimateRetention as _estimateRetention } from './state.js';
-import { kvGet, kvSet, saveMistakes, saveSRAndStats } from './db.js';
+import { kvGet, kvSet, saveMistakes, saveSRAndStats, saveConfusions } from './db.js';
 
 export const SR_INTERVAL_DAYS = [1, 3, 7, 14, 30];
 export const STATES = [
@@ -125,4 +125,32 @@ export function markSeen(term, v) {
   if (!S.cur) return;
   seenCache[term] = v;
   kvSet('seen:' + hash(S.cur), seenCache);
+}
+
+// === Confusion Tracking (for Kör Nokta Avcısı) ===
+export function recordConfusion(termA, termB) {
+  const a = String(termA || '').trim().slice(0, 80);
+  const b = String(termB || '').trim().slice(0, 80);
+  if (!a || !b) return;
+  const la = a.toLocaleLowerCase('tr');
+  const lb = b.toLocaleLowerCase('tr');
+  if (la === lb) return;
+  const [first, second] = la < lb ? [a, b] : [b, a];
+  const key = first.toLocaleLowerCase('tr') + '||' + second.toLocaleLowerCase('tr');
+  const list = Array.isArray(S.confusions) ? [...S.confusions] : [];
+  const existing = list.find((c) => c.a.toLocaleLowerCase('tr') + '||' + c.b.toLocaleLowerCase('tr') === key);
+  if (existing) {
+    existing.count = (existing.count || 0) + 1;
+    existing.ts = Date.now();
+  } else {
+    list.push({ a: first, b: second, count: 1, ts: Date.now() });
+  }
+  list.sort((x, y) => (y.count || 0) - (x.count || 0) || (y.ts || 0) - (x.ts || 0));
+  saveConfusions(list.slice(0, 40));
+}
+
+export function getTopConfusions(limit = 6) {
+  return [...(Array.isArray(S.confusions) ? S.confusions : [])]
+    .sort((x, y) => (y.count || 0) - (x.count || 0) || (y.ts || 0) - (x.ts || 0))
+    .slice(0, Math.max(1, limit));
 }

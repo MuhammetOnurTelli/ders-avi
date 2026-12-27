@@ -16,6 +16,7 @@ import { dueList, validStats, resetSeenCache } from './sr.js';
 import { round } from './games.js';
 import { dashboard, refreshDiagnostics } from './analytics.js';
 import { playSound } from './audio.js';
+import { renderPlanner, exportShareDeckFile, printStudySheet } from './v3.js';
 
 // === Library v2 ===
 export function showLib() {
@@ -45,7 +46,10 @@ export function showLib() {
   if (validStats().length || S.sessions.length) {
     addBtn('Ustalık Paneli', 'main', () => { $('start').hidden = true; $('game').hidden = false; dashboard(); });
   }
+  addBtn('🏆 Başarımlar', 'small', () => S.nav.achievements());
+  addBtn('Deste Yükle', 'small', () => $('deck-import')?.click());
   if (actions.childElementCount) box.append(actions);
+  renderPlanner();
 
   if (!S.lib.length) return;
 
@@ -103,8 +107,10 @@ export function showLib() {
     const safeName = (S.folder || 'genel').toLowerCase().replace(/[^a-z0-9]+/g, '-');
     if (S.qs?.length) {
       mkExp('Deste: JSON', () => triggerDownload(`ders-avi-${safeName}.json`, formatDeckJSON(S.folder || 'Genel', S.qs, S.pairs), 'application/json'));
+      mkExp('Paylaş (.dersavi.json)', () => exportShareDeckFile());
       mkExp('Deste: MD', () => triggerDownload(`ders-avi-${safeName}.md`, formatDeckMarkdown(S.folder || 'Genel', S.qs, S.pairs), 'text/markdown;charset=utf-8'));
       mkExp('Deste: CSV', () => triggerDownload(`ders-avi-${safeName}.csv`, formatDeckCSV(S.qs), 'text/csv;charset=utf-8'));
+      mkExp('Yazdır', () => printStudySheet('sheet'));
     }
     if (S.mistakes?.length) {
       mkExp('Yanlışlar: CSV', () => triggerDownload(`ders-avi-${safeName}-yanlislar.csv`, formatDeckCSV(S.mistakes), 'text/csv;charset=utf-8'));
@@ -222,6 +228,7 @@ export async function openFolder(name) {
   say('');
   showLib();
   showFolders();
+  renderPlanner();
 }
 
 export function showFolders() {

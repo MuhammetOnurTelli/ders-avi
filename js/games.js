@@ -8,9 +8,11 @@
 
 import { S, $, mix, qid, el, validQuestion, resetView, setSafeInterval, setSafeTimeout, beginAbort, endAbort } from './state.js';
 import { saveXPAndStreak, currentStreak, saveWeakPack, saveBadge, logSession, delSet } from './db.js';
-import { dueList, validStats, track, remember, forget, weakSpot, STATES, loadSeenMap, getSeenCache, markSeen } from './sr.js';
+import { dueList, validStats, track, remember, forget, weakSpot, STATES, loadSeenMap, getSeenCache, markSeen, recordConfusion } from './sr.js';
 import { getSample, aiErrorMsg, loadDeck } from './ai.js';
 import { playSound } from './audio.js';
+import { renderRich, makeSpeakControls } from './rich.js';
+import { evaluateAchievements, recordBestiaryVictory, recordBestiaryBlitz } from './v3.js';
 
 export { dueList, validStats, weakSpot };
 
@@ -101,6 +103,8 @@ export function menu() {
     ['Öğren', () => {
       item('Öğretmenle adım adım', teach);
       item('Özet', summary);
+      item('🗣️ Kendi Cümlenle Anlat (Feynman)', () => S.nav.feynman());
+      item('⚡ Son 24 Saat — Hızlı Tekrar', () => S.nav.cram24h());
       if (S.pairs.length > 1) item('Kavram haritası', conceptMap);
       if (S.pairs.length) {
         item('Bilgi kartları (Leitner)', () =>
@@ -128,6 +132,7 @@ export function menu() {
           ['Süresiz: güven ölçümü', () => exam(0)]
         ])
       );
+      item('🎯 Kör Nokta Avcısı', () => S.nav.blindSpot());
       if (S.pairs.length > 1) {
         item('Eşleştirme v2', () =>
           pick('Nasıl eşleştirmek istersin?', [
@@ -149,6 +154,7 @@ export function menu() {
     }],
     ['Tekrar et', () => {
       item('Ustalık Paneli (Dashboard)', () => S.nav.dashboard());
+      item('🏆 Başarımlar & Canavar Koleksiyonu', () => S.nav.achievements());
       const w = weakSpot();
       if (w) item(w.label, () => round(w.list, 3, 1, w.topic, 'golem'));
       const bad = S.mistakes.filter(validQuestion);
@@ -175,6 +181,11 @@ export function menu() {
   if (S.part + 1 < S.parts) el('button', 'Sonraki bölüm').onclick = () => reloadPart(S.part + 1);
   if (S.part > 0) el('button', 'Önceki bölüm').onclick = () => reloadPart(S.part - 1);
   el('button', 'Yeni sorular üret').onclick = async () => { await delSet(S.key); reloadPart(S.part); };
+  el('button', '🖨 Çalışma Kâğıdı / Bilgi Kartı Yazdır').onclick = () =>
+    pick('Ne yazdırmak istersin?', [
+      ['Çalışma Kâğıdı (Sorular + Cevap Anahtarı)', () => S.nav.printSheet('sheet')],
+      ['Kesilebilir Bilgi Kartları', () => S.nav.printSheet('cards')]
+    ]);
   el('button', 'Yeni not ekle', 'main').onclick = () => {
     resetView();
     $('game').hidden = true;
@@ -337,11 +348,15 @@ function ask() {
     $('game').prepend(back);
   }
   if (S.lives <= 0 || !S.queue.length) {
-    if (S.lives > 0) party();
-    else playSound('miss');
+    if (S.lives > 0) {
+      party();
+      recordBestiaryVictory(monType, S.best);
+    } else playSound('miss');
     logSession({ mode: 'battle:' + monType, ok: fightOk, total: Math.max(1, fightTotal), score: S.score, xp: Math.round(fightOk * 50 * S.mult), topics: fightTopics });
+    const unlocked = evaluateAchievements({ mode: 'battle:' + monType, ok: fightOk, total: fightTotal });
     el('h2', S.lives > 0 ? 'Canavarı yendin!' : 'Bu sefer canavar kazandı.');
     el('p', 'Puan: ' + S.score + ' · En uzun seri: ' + S.best);
+    unlocked.forEach((a) => el('p', `🏆 Yeni Başarım: ${a.icon} ${a.name}`, 'crit-msg'));
     renderTopicBars(fightTopics);
     if (S.missed.size) {
       el('h2', 'Kaçırdıkların');
@@ -362,7 +377,9 @@ function ask() {
   el('span', s.t || 'Genel', 'pill', badges);
   if (S.focusName) el('span', 'Odak: ' + S.focusName, 'pill active', badges);
 
-  el('h2', s.q);
+  const qEl = el('h2', '');
+  renderRich(qEl, s.q);
+  $('game').append(makeSpeakControls(() => s.q + '. ' + s.o.join(', ')));
   const right = s.o[s.a];
   const extra = [];
   const status = $('game').querySelector('.hp:not(.shield):not(.combo-bar) + p');
@@ -396,10 +413,14 @@ function ask() {
       }
       forget(s);
       if (status) status.textContent = battleState();
-      const fb = el('p', hitMsg + (s.e || ''), crit ? 'crit-msg' : '');
+      const fb = el('p', '', crit ? 'crit-msg' : '');
+      renderRich(fb, hitMsg + (s.e || ''));
       fb.setAttribute('aria-live', 'polite');
     } else {
-      if (chosenBtn) chosenBtn.className = 'bad';
+      if (chosenBtn) {
+        chosenBtn.className = 'bad';
+        recordConfusion(String(right), String(chosenBtn.textContent || ''));
+      }
       S.combo = 0;
       const dmg = telegraphOn ? 2 : 1;
       S.lives = Math.max(0, S.lives - dmg);
@@ -409,7 +430,8 @@ function ask() {
       playSound('miss');
       react('roar');
       if (status) status.textContent = battleState();
-      const fb = el('p', (dmg > 1 ? 'Boss ağır darbe vurdu (-2 can)! ' : 'Iskaladın. ') + (S.lives > 0 ? 'Bu soru tekrar gelecek. ' : '') + (s.e || ''));
+      const fb = el('p', '');
+      renderRich(fb, (dmg > 1 ? 'Boss ağır darbe vurdu (-2 can)! ' : 'Iskaladın. ') + (S.lives > 0 ? 'Bu soru tekrar gelecek. ' : '') + (s.e || ''));
       fb.setAttribute('aria-live', 'polite');
     }
     const next = el('button', 'Devam et', 'main');
@@ -527,9 +549,11 @@ export function exam(seconds = 600) {
     });
     logSession({ mode: 'exam', ok: okCount, total: totalQ, score: okCount * 100, xp: okCount * 40, topics });
     addXP(okCount * 40);
+    const unlocked = evaluateAchievements({ mode: 'exam', ok: okCount, total: totalQ });
     playSound(pct >= 70 ? 'victory' : 'miss');
 
     el('h2', `Sınav Sonucu: %${pct} (${okCount}/${deck.length})`);
+    unlocked.forEach((a) => el('p', `🏆 Yeni Başarım: ${a.icon} ${a.name}`, 'crit-msg'));
     if (unanswered.length) el('p', `Süre dolduğu için ${unanswered.length} soru boş kaldı ve Zayıf Halka Paketine eklendi.`, 'hint');
     const confStats = { sure: [0, 0], unsure: [0, 0], blind: [0, 0] };
     answers.forEach((a) => { confStats[a.conf][1]++; if (a.ok) confStats[a.conf][0]++; });
@@ -559,7 +583,9 @@ export function exam(seconds = 600) {
     let conf = 'unsure';
     let picked = null;
     el('p', `Soru ${idx + 1} / ${deck.length} · ${q.t || 'Genel'}`, 'hint', body);
-    el('h2', q.q, '', body);
+    const eq = el('h2', '', '', body);
+    renderRich(eq, q.q);
+    body.append(makeSpeakControls(() => q.q + '. ' + q.o.join(', ')));
     const optsBox = el('div', '', '', body);
     const btns = mix(q.o).map((o, i) => {
       const b = el('button', o, '', optsBox);
@@ -591,7 +617,11 @@ export function exam(seconds = 600) {
     nextBtn.onclick = () => {
       const ok = picked === q.o[q.a];
       track(q, ok);
-      if (ok) forget(q); else remember(q);
+      if (ok) forget(q);
+      else {
+        remember(q);
+        recordConfusion(String(q.o[q.a]), String(picked || ''));
+      }
       answers.push({ q, ok, conf });
       idx++;
       renderQ();
@@ -928,7 +958,10 @@ export async function cards(reverse = false, hardOnly = false) {
 
   (function show() {
     $('game').textContent = '';
-    if (!deck.length) return finish('Kartlar bitti!', 'Hepsini öğrendin.');
+    if (!deck.length) {
+      evaluateAchievements({ mode: 'cards', ok: 1, total: 1 });
+      return finish('Kartlar bitti!', 'Hepsini öğrendin.');
+    }
     const curState = seenCache[term(deck[0])] || 0;
     const activeBox = curState === 1 ? 2 : 0;
     renderLeitner(activeBox);
@@ -941,7 +974,7 @@ export async function cards(reverse = false, hardOnly = false) {
     deck[0].slice(0, 2).forEach((t) => {
       const f = document.createElement('span');
       f.className = 'face';
-      f.textContent = t;
+      renderRich(f, t);
       inner.append(f);
     });
     let turned = false;
@@ -952,6 +985,7 @@ export async function cards(reverse = false, hardOnly = false) {
       c.classList.toggle('turn', turned);
       c.setAttribute('aria-label', deck[0][turned ? 1 : 0]);
     };
+    $('game').append(makeSpeakControls(() => deck[0][turned ? 1 : 0]));
     let busy = false;
     const leave = (cls, go) => {
       if (busy) return;
@@ -1064,6 +1098,7 @@ export async function match(mode) {
         if (mode !== 'timed') info.textContent = 'Hata: ' + wrong + ' · Kombo: x' + mult;
         if (!--left) {
           logSession({ mode: 'match:' + (mode || 'free'), ok: hits, total: Math.max(1, hits + wrong), score: hits * 40, xp: hits * 40 });
+          evaluateAchievements({ mode: 'match', ok: hits, total: hits + wrong });
           party();
           finish('Hepsi eşleşti!', 'Hata sayısı: ' + wrong);
         }
@@ -1072,7 +1107,10 @@ export async function match(mode) {
         combo = 0;
         comboFill.style.width = '0%';
         playSound('miss');
-        if (mode !== 'memory') [id, picked.id].forEach((i) => { hard.add(i); markSeen(source[i][0], 2); });
+        if (mode !== 'memory') {
+          [id, picked.id].forEach((i) => { hard.add(i); markSeen(source[i][0], 2); });
+          recordConfusion(source[id][0], source[picked.id][0]);
+        }
         if (mode !== 'timed') info.textContent = 'Hata: ' + wrong + ' · Kombo sıfırlandı.';
         if (mode === 'memory') {
           const other = picked.b;
@@ -1100,6 +1138,7 @@ export function blitz(mode = 'classic') {
     );
   }
   S.asked = new Set();
+  const startedAt = Date.now();
   let time = 60;
   let hit = 0;
   let miss = 0;
@@ -1136,6 +1175,8 @@ export function blitz(mode = 'classic') {
     clock.textContent = 'Süre ' + Math.max(0, time) + ' · Kombo: x' + streakMult(combo);
     if (time <= 5 && time > 0) playSound('tick');
     if (time <= 0) {
+      recordBestiaryBlitz(hit, Date.now() - startedAt);
+      evaluateAchievements({ mode: 'blitz:' + modeName, ok: hit, total: hit + miss });
       logSession({ mode: 'blitz:' + modeName, ok: hit, total: Math.max(1, hit + miss), score: hit * 20, xp: hit * 20, topics });
       finish('Süre doldu!', 'Doğru: ' + hit + ' · Yanlış: ' + miss);
     }
@@ -1183,6 +1224,8 @@ export function blitz(mode = 'classic') {
           clock.textContent = 'Süre ' + time + ' · Kombo: x1';
         }
         if (sudden && !ok) {
+          recordBestiaryBlitz(hit, Date.now() - startedAt);
+          evaluateAchievements({ mode: 'blitz:sudden', ok: hit, total: hit + miss });
           logSession({ mode: 'blitz:sudden', ok: hit, total: Math.max(1, hit + miss), score: hit * 20, xp: hit * 20, topics });
           return finish('Elendin!', 'Doğru serin: ' + hit);
         }
@@ -1201,7 +1244,9 @@ export function written() {
   const s = mix(pool.length ? pool : S.qs)[0];
   const answer = String(s.o[s.a]);
   S.lastOpen = s.q;
-  el('h2', s.q);
+  const wq = el('h2', '');
+  renderRich(wq, s.q);
+  $('game').append(makeSpeakControls(() => s.q));
   const input = el('textarea', '');
   input.style.height = '110px';
   input.setAttribute('aria-label', 'Cevabın');
@@ -1293,7 +1338,7 @@ export function teach(style) {
       const history = rest.map((m, i) => (i ? m : { role: 'user', content: system + (m.content === system ? '' : '\n\nÖğrenci: ' + m.content) }));
       const r = await S.ai(history, { cache: false, signal: ac?.signal, timeoutMs: 60000, onText: ({ text: t }) => { if (out.isConnected) out.textContent = t; } });
       if (!out.isConnected) return;
-      out.textContent = r.text;
+      renderRich(out, r.text);
       msgs.push({ role: 'assistant', content: r.text });
       if (input.value === text) input.value = '';
     } catch (e) {
@@ -1339,7 +1384,8 @@ export async function summary() {
     if (!S.ai) throw { code: 'unavailable' };
     const r = await S.ai('Aşağıdaki notu notun dilinde özetle: en önemli noktalar, sonra sınavda çıkabilecek 3 konu. Markdown kullanma.\n\n' + S.cur, { signal: ac?.signal, timeoutMs: 60000, onText: ({ text }) => { if (out.isConnected) out.textContent = text; } });
     if (!out.isConnected) return;
-    out.textContent = r.text;
+    renderRich(out, r.text);
+    out.parentNode?.insertBefore?.(makeSpeakControls(() => r.text), out);
   } catch (e) {
     if (!out.isConnected) return;
     out.textContent = e?.code === 'unavailable' ? 'Bu özellik için Claude ortamı veya Gemini API anahtarı gerekli.' : aiErrorMsg(e, 'Özet alınamadı. Biraz sonra tekrar dene.');

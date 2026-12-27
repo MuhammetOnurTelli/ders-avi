@@ -242,6 +242,56 @@ button.heat-cell:hover:enabled { filter: brightness(1.08); background-image: non
   .conf-row button { font-size: .82rem; }
 }
 
+/* === v3 Planner, Cram, Feynman, Achievements & Bestiary === */
+.planner-card,
+.cram-box {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 2px solid color-mix(in srgb, var(--ink) 45%, var(--rule));
+  border-radius: 14px;
+  background: var(--card);
+}
+.planner-checks {
+  margin: 6px 0;
+  padding-left: 4px;
+  list-style: none;
+  font-size: .9rem;
+}
+.planner-checks li.done { text-decoration: line-through; opacity: .7; }
+.feynman-scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.ach-grid,
+.bestiary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.ach-card,
+.beast-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px;
+  text-align: center;
+  border: 2px solid color-mix(in srgb, var(--ink) 35%, var(--rule));
+  border-radius: 14px;
+  background: var(--card);
+}
+.ach-card.unlocked,
+.beast-card.unlocked {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--hi) 22%, var(--card));
+}
+.ach-card.locked,
+.beast-card.locked { opacity: .68; }
+.ach-icon { font-size: 1.8rem; line-height: 1.2; }
+
 /* === Reduced Motion & Okuma Modu Mode Overrides === */
 @media (prefers-reduced-motion: reduce) {
   .mon svg { animation: none !important; }
@@ -255,6 +305,10 @@ button.heat-cell:hover:enabled { filter: brightness(1.08); background-image: non
 :root[data-calm] button.due,
 :root[data-calm] button.heat-cell,
 :root[data-calm] .session-row,
+:root[data-calm] .planner-card,
+:root[data-calm] .cram-box,
+:root[data-calm] .ach-card,
+:root[data-calm] .beast-card,
 :root[data-calm] button.fork { border-color: var(--ink); }
 :root[data-calm] .telegraph { background: var(--card); color: var(--ink); border-color: var(--margin); }
 :root[data-calm] .hp.combo-bar i { background: var(--ink); }

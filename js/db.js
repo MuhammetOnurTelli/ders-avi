@@ -349,13 +349,15 @@ export async function listAllSets() {
 export async function loadFolderState(folderName = S.folder) {
   S.folder = folderName || '';
   await kvSet('folder', [S.folder]);
-  const [wrong, sr, stats, libNotes, sessions, weakPack] = await Promise.all([
+  const [wrong, sr, stats, libNotes, sessions, weakPack, examPlan, confusions] = await Promise.all([
     kvGet(folderKey('wrong', S.folder), []),
     kvGet(folderKey('sr', S.folder), []),
     kvGet(folderKey('stats', S.folder), []),
     listNotes(S.folder),
     listSessions(S.folder),
-    kvGet(folderKey('weak', S.folder), [])
+    kvGet(folderKey('weak', S.folder), []),
+    kvGet(folderKey('exam', S.folder), null),
+    kvGet(folderKey('confuse', S.folder), [])
   ]);
   S.mistakes = Array.isArray(wrong) ? wrong.filter(validQuestion) : [];
   S.sr = Array.isArray(sr) ? sr.filter((x) => x && validQuestion(x.s) && Number.isFinite(x.due)) : [];
@@ -365,6 +367,10 @@ export async function loadFolderState(folderName = S.folder) {
   S.lib = libNotes;
   S.sessions = sessions;
   S.weakPack = Array.isArray(weakPack) ? weakPack.filter(validQuestion) : [];
+  S.examPlan = examPlan && typeof examPlan === 'object' && typeof examPlan.date === 'string' && examPlan.date ? examPlan : null;
+  S.confusions = Array.isArray(confusions)
+    ? confusions.filter((c) => c && typeof c.a === 'string' && typeof c.b === 'string' && Number.isFinite(c.count) && c.count > 0)
+    : [];
 }
 
 export async function saveXPAndStreak(addAmount = 0) {
@@ -409,6 +415,63 @@ export async function saveWeakPack(list) {
 export async function saveBadge(routeKey) {
   S.badges = { ...(S.badges || {}), [routeKey]: Date.now() };
   await kvSet('badges', S.badges);
+}
+
+export function defaultBestiary() {
+  return {
+    defeated: { golem: 0, octopus: 0, dragon: 0 },
+    bestStreak: 0,
+    bestBlitz: 0,
+    fastestBlitzMs: 0,
+    totalVictories: 0
+  };
+}
+
+function normalizeBestiary(raw) {
+  const base = defaultBestiary();
+  if (!raw || typeof raw !== 'object') return base;
+  const def = raw.defeated && typeof raw.defeated === 'object' ? raw.defeated : {};
+  base.defeated.golem = Math.max(0, Math.round(+def.golem || 0));
+  base.defeated.octopus = Math.max(0, Math.round(+def.octopus || 0));
+  base.defeated.dragon = Math.max(0, Math.round(+def.dragon || 0));
+  base.bestStreak = Math.max(0, Math.round(+raw.bestStreak || 0));
+  base.bestBlitz = Math.max(0, Math.round(+raw.bestBlitz || 0));
+  base.fastestBlitzMs = Math.max(0, Math.round(+raw.fastestBlitzMs || 0));
+  base.totalVictories = Math.max(0, Math.round(+raw.totalVictories || 0));
+  return base;
+}
+
+export async function saveExamPlan(plan, folder = S.folder) {
+  if (!plan || !plan.date) {
+    S.examPlan = null;
+    await kvDel(folderKey('exam', folder));
+    return null;
+  }
+  const clean = {
+    date: String(plan.date).slice(0, 10),
+    target: Math.max(50, Math.min(100, Math.round(Number(plan.target) || 85))),
+    title: String(plan.title || '').trim().slice(0, 60)
+  };
+  S.examPlan = clean;
+  await kvSet(folderKey('exam', folder), clean);
+  return clean;
+}
+
+export async function saveConfusions(list, folder = S.folder) {
+  const clean = (Array.isArray(list) ? list : [])
+    .filter((c) => c && typeof c.a === 'string' && typeof c.b === 'string' && c.count > 0)
+    .slice(0, 40);
+  S.confusions = clean;
+  await kvSet(folderKey('confuse', folder), clean);
+  return clean;
+}
+
+export async function saveAchievements() {
+  await kvSet('achievements', S.achievements || {});
+}
+
+export async function saveBestiary() {
+  await kvSet('bestiary', normalizeBestiary(S.bestiary));
 }
 
 // === Migration from v1 localStorage ===
@@ -506,17 +569,21 @@ export async function initDB() {
 
   await migrateFromV1(false);
 
-  const [xp, streak, folders, savedFolder, badges] = await Promise.all([
+  const [xp, streak, folders, savedFolder, badges, achievements, bestiary] = await Promise.all([
     kvGet('xp', 0),
     kvGet('streak', { d: 0, n: 0 }),
     kvGet('folders', []),
     kvGet('folder', ['']),
-    kvGet('badges', {})
+    kvGet('badges', {}),
+    kvGet('achievements', {}),
+    kvGet('bestiary', null)
   ]);
   S.xp = Number.isFinite(+xp) ? +xp : 0;
   S.streak = streak && Number.isFinite(streak.d) && Number.isFinite(streak.n) ? streak : { d: 0, n: 0 };
   S.folders = Array.isArray(folders) ? folders.filter((x) => typeof x === 'string' && x) : [];
   S.badges = badges && typeof badges === 'object' && !Array.isArray(badges) ? badges : {};
+  S.achievements = achievements && typeof achievements === 'object' && !Array.isArray(achievements) ? achievements : {};
+  S.bestiary = normalizeBestiary(bestiary);
   const initFolder = Array.isArray(savedFolder) && typeof savedFolder[0] === 'string' ? savedFolder[0] : '';
   await loadFolderState(initFolder);
   return backend;
@@ -525,7 +592,18 @@ export async function initDB() {
 // === Backup v2 (and v1 backward-compatibility) ===
 function isSafeKvKey(key) {
   if (key === 'gemini_api_key' || key === 'gemini_model') return false;
-  return BACKUP_V1_RE.test(key) || key === 'badges' || key === 'sets' || key.startsWith('weak:') || key === 'weak' || key.startsWith('seen:');
+  return (
+    BACKUP_V1_RE.test(key) ||
+    key === 'badges' ||
+    key === 'achievements' ||
+    key === 'bestiary' ||
+    key === 'sets' ||
+    key === 'weak' || key.startsWith('weak:') ||
+    key === 'exam' || key.startsWith('exam:') ||
+    key === 'confuse' || key.startsWith('confuse:') ||
+    key === 'plan_done' || key.startsWith('plan_done:') ||
+    key.startsWith('seen:')
+  );
 }
 
 export async function exportBackupV2() {
@@ -701,6 +779,9 @@ export async function applyBackup(inspected, mode = 'merge') {
   S.streak = await kvGet('streak', { d: 0, n: 0 });
   S.folders = await kvGet('folders', []);
   S.badges = await kvGet('badges', {});
+  const ach = await kvGet('achievements', {});
+  S.achievements = ach && typeof ach === 'object' && !Array.isArray(ach) ? ach : {};
+  S.bestiary = normalizeBestiary(await kvGet('bestiary', null));
   await loadFolderState(S.folder);
 }
 
