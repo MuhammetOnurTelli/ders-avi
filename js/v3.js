@@ -715,11 +715,18 @@ export function evaluateAchievements(ctx = {}) {
 
 export function recordBestiaryVictory(archetype, bestStreak = 0) {
   const b = S.bestiary || (S.bestiary = defaultBestiary());
-  if (!b.defeated) b.defeated = { golem: 0, octopus: 0, dragon: 0 };
-  const key = archetype === 'golem' || archetype === 'dragon' ? archetype : 'octopus';
+  if (!b.defeated) b.defeated = { golem: 0, imp: 0, octopus: 0, dragon: 0 };
+  const key = ['golem', 'imp', 'dragon'].includes(archetype) ? archetype : 'octopus';
   b.defeated[key] = (b.defeated[key] || 0) + 1;
   b.totalVictories = (b.totalVictories || 0) + 1;
   b.bestStreak = Math.max(b.bestStreak || 0, Math.round(bestStreak || 0));
+  saveBestiary();
+}
+
+export function recordBestiarySudden(streak) {
+  const b = S.bestiary || (S.bestiary = defaultBestiary());
+  const val = Math.max(0, Math.round(streak || 0));
+  if (val > (b.bestSudden || 0)) b.bestSudden = val;
   saveBestiary();
 }
 
@@ -772,6 +779,7 @@ export function achievementsView() {
     [String(b.totalVictories || 0), 'Toplam zafer'],
     [String(b.bestStreak || 0), 'En uzun seri'],
     [String(b.bestBlitz || 0), 'En iyi yıldırım'],
+    [String(b.bestSudden || 0), 'Tek hata rekoru'],
     [b.fastestBlitzMs ? (b.fastestBlitzMs / 1000).toFixed(1) + ' sn' : '-', 'Soru başı hız']
   ].forEach(([v, l]) => {
     const box = el('div', '', 'stat-box', recGrid);
@@ -780,7 +788,8 @@ export function achievementsView() {
   });
 
   const beasts = [
-    ['golem', '🪨', 'Sınav Golemi', '2 kat kalkan · dayanıklı'],
+    ['golem', '🪨', 'Zırhlı Golem', '2 kat kalkan · ilk hatayı emer'],
+    ['imp', '⚡', 'Hız İmpi', '8 sn bonus XP sayacı'],
     ['octopus', '🐙', 'Kaos Ahtapotu', 'Faz 2 öfke · hızlı'],
     ['dragon', '🐉', 'Hazine Ejderi', 'Boss · kalkan + Faz 2']
   ];
@@ -958,7 +967,9 @@ function getPaletteCommands() {
     { group: 'Modlar', label: '🗣️ Kendi Cümlenle Anlat (Feynman)', run: () => feynman() },
     { group: 'Modlar', label: '🎯 Kör Nokta Avcısı', run: () => blindSpotHunter() },
     { group: 'Modlar', label: '📊 Konu Ustalık Paneli', run: () => S.nav.dashboard() },
-    { group: 'Modlar', label: '🏆 Başarımlar & Canavar Koleksiyonu', run: () => achievementsView() }
+    { group: 'Modlar', label: '🏆 Başarımlar & Canavar Koleksiyonu', run: () => achievementsView() },
+    { group: 'Araçlar', label: '📚 Soru Bankası Yöneticisi', run: () => S.nav.bankManager?.() },
+    { group: 'Araçlar', label: '🔀 Genel Ders Karması', run: () => S.nav.courseMix?.() }
   ];
   if (S.qs?.length) {
     cmds.push(

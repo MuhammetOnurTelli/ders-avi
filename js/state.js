@@ -94,15 +94,17 @@ export const S = {
   // v3 state
   achievements: {},
   bestiary: {
-    defeated: { golem: 0, octopus: 0, dragon: 0 },
+    defeated: { golem: 0, imp: 0, octopus: 0, dragon: 0 },
     bestStreak: 0,
     bestBlitz: 0,
+    bestSudden: 0,
     fastestBlitzMs: 0,
     totalVictories: 0
   },
   examPlan: null,
   confusions: [],
   bankMeta: null,
+  courseMeta: { icon: '📘', accent: '', dailyGoal: 20 },
   // Navigation callbacks (registered by app.js)
   nav: {
     showLib: () => {},
@@ -124,7 +126,9 @@ export const S = {
     renderPlanner: () => {},
     openSettings: () => {},
     syncFocusHud: () => {},
-    resumeBank: () => {}
+    resumeBank: () => {},
+    bankManager: () => {},
+    courseMix: () => {}
   }
 };
 

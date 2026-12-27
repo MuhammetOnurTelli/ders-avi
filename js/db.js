@@ -349,7 +349,7 @@ export async function listAllSets() {
 export async function loadFolderState(folderName = S.folder) {
   S.folder = folderName || '';
   await kvSet('folder', [S.folder]);
-  const [wrong, sr, stats, libNotes, sessions, weakPack, examPlan, confusions, bankMeta] = await Promise.all([
+  const [wrong, sr, stats, libNotes, sessions, weakPack, examPlan, confusions, bankMeta, courseMeta] = await Promise.all([
     kvGet(folderKey('wrong', S.folder), []),
     kvGet(folderKey('sr', S.folder), []),
     kvGet(folderKey('stats', S.folder), []),
@@ -358,7 +358,8 @@ export async function loadFolderState(folderName = S.folder) {
     kvGet(folderKey('weak', S.folder), []),
     kvGet(folderKey('exam', S.folder), null),
     kvGet(folderKey('confuse', S.folder), []),
-    kvGet(folderKey('bank_meta', S.folder), null)
+    kvGet(folderKey('bank_meta', S.folder), null),
+    kvGet(folderKey('course_meta', S.folder), null)
   ]);
   S.mistakes = Array.isArray(wrong) ? wrong.filter(validQuestion) : [];
   S.sr = Array.isArray(sr) ? sr.filter((x) => x && validQuestion(x.s) && Number.isFinite(x.due)) : [];
@@ -373,6 +374,11 @@ export async function loadFolderState(folderName = S.folder) {
     ? confusions.filter((c) => c && typeof c.a === 'string' && typeof c.b === 'string' && Number.isFinite(c.count) && c.count > 0)
     : [];
   S.bankMeta = bankMeta && typeof bankMeta === 'object' && typeof bankMeta.id === 'string' ? bankMeta : null;
+  S.courseMeta = {
+    icon: typeof courseMeta?.icon === 'string' && courseMeta.icon ? courseMeta.icon : '📘',
+    accent: typeof courseMeta?.accent === 'string' ? courseMeta.accent : '',
+    dailyGoal: Math.max(5, Math.min(100, Math.round(Number(courseMeta?.dailyGoal) || 20)))
+  };
 }
 
 export async function saveXPAndStreak(addAmount = 0) {
@@ -421,9 +427,10 @@ export async function saveBadge(routeKey) {
 
 export function defaultBestiary() {
   return {
-    defeated: { golem: 0, octopus: 0, dragon: 0 },
+    defeated: { golem: 0, imp: 0, octopus: 0, dragon: 0 },
     bestStreak: 0,
     bestBlitz: 0,
+    bestSudden: 0,
     fastestBlitzMs: 0,
     totalVictories: 0
   };
@@ -434,10 +441,12 @@ function normalizeBestiary(raw) {
   if (!raw || typeof raw !== 'object') return base;
   const def = raw.defeated && typeof raw.defeated === 'object' ? raw.defeated : {};
   base.defeated.golem = Math.max(0, Math.round(+def.golem || 0));
+  base.defeated.imp = Math.max(0, Math.round(+def.imp || 0));
   base.defeated.octopus = Math.max(0, Math.round(+def.octopus || 0));
   base.defeated.dragon = Math.max(0, Math.round(+def.dragon || 0));
   base.bestStreak = Math.max(0, Math.round(+raw.bestStreak || 0));
   base.bestBlitz = Math.max(0, Math.round(+raw.bestBlitz || 0));
+  base.bestSudden = Math.max(0, Math.round(+raw.bestSudden || 0));
   base.fastestBlitzMs = Math.max(0, Math.round(+raw.fastestBlitzMs || 0));
   base.totalVictories = Math.max(0, Math.round(+raw.totalVictories || 0));
   return base;
@@ -498,6 +507,24 @@ export async function saveBankMeta(meta, folder = S.folder) {
   S.bankMeta = clean;
   await kvSet(folderKey('bank_meta', folder), clean);
   return clean;
+}
+
+export async function saveCourseMeta(meta, folder = S.folder) {
+  const clean = {
+    icon: typeof meta?.icon === 'string' && meta.icon ? meta.icon.slice(0, 8) : '📘',
+    accent: typeof meta?.accent === 'string' ? meta.accent.slice(0, 16) : '',
+    dailyGoal: Math.max(5, Math.min(100, Math.round(Number(meta?.dailyGoal) || 20)))
+  };
+  S.courseMeta = clean;
+  await kvSet(folderKey('course_meta', folder), clean);
+  return clean;
+}
+
+export async function saveActiveDeck() {
+  const id = S.key || ('set:manual:' + (S.folder || 'genel'));
+  S.key = id;
+  await putSet(id, { s: S.qs || [], p: S.pairs || [] });
+  return id;
 }
 
 // === Migration from v1 localStorage ===
@@ -629,6 +656,8 @@ function isSafeKvKey(key) {
     key === 'confuse' || key.startsWith('confuse:') ||
     key === 'plan_done' || key.startsWith('plan_done:') ||
     key === 'bank_meta' || key.startsWith('bank_meta:') ||
+    key === 'course_meta' || key.startsWith('course_meta:') ||
+    key.startsWith('card_sr:') ||
     key.startsWith('seen:')
   );
 }

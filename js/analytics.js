@@ -10,7 +10,7 @@ import { dueList, validStats, estimateRetention, getForgottenItems, getTopicMast
 import { round, menu, cards } from './games.js';
 import { playSound } from './audio.js';
 
-export const SW_CACHE_VERSION = 'ders-avi-v14';
+export const SW_CACHE_VERSION = 'ders-avi-v15';
 const SPRINT_CFG_STORAGE = 'sprint_cfg';
 
 function svgEl(tag, attrs, parent, text) {
@@ -72,6 +72,17 @@ export function dashboard() {
     el('strong', val, '', b);
     el('span', lbl, 'hint', b);
   });
+
+  if (mastery.length) {
+    const weakest = mastery[0];
+    const weakBtn = el('button', `🎯 En zayıf konuyu çalış: ${weakest.topic} (%${Math.round(weakest.ratio * 100)})`, 'weak-btn');
+    weakBtn.type = 'button';
+    weakBtn.onclick = () => {
+      const list = collectTopicQuestions(weakest.topic, weakest.base);
+      if (list.length) round(list.slice(0, 10), 4, 1.2, weakest.topic, 'golem');
+      else announceDash('Bu konu için kayıtlı soru bulunamadı.');
+    };
+  }
 
   // Forgotten-concept alerts (low SR retention)
   if (forgotten.length) {

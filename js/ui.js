@@ -7,16 +7,20 @@
 import { S, $, say, el, resetView } from './state.js';
 import {
   loadFolderState, updateNote, deleteNote, listNotes,
-  kvSet, currentStreak,
+  kvSet, currentStreak, saveCourseMeta,
   exportBackupV2, inspectBackup, applyBackup,
   formatDeckJSON, formatDeckMarkdown, formatDeckCSV, triggerDownload
 } from './db.js';
+import { day } from './state.js';
 import { GMODELS, GKEY_STORAGE, GMODEL_STORAGE, setKeyMem, resetAI, getGeminiKey, getGeminiModel, checkLocalProxy, isLocalHost, getSample, describeErr } from './ai.js';
 import { dueList, resetSeenCache } from './sr.js';
 import { round } from './games.js';
 import { dashboard, refreshDiagnostics } from './analytics.js';
 import { playSound } from './audio.js';
 import { renderPlanner, exportShareDeckFile, printStudySheet } from './v3.js';
+
+let courseEditOpen = false;
+const COURSE_ICONS = ['📘', '💻', '🧪', '⚖️', '📐', '🩺', '🏛️', '🎨'];
 
 // === Studio Side Deck Summary & Library v2 ===
 export function renderStudioSide() {
@@ -27,13 +31,75 @@ export function renderStudioSide() {
   const lvl = 1 + Math.floor((S.xp || 0) / 500);
   const xpMod = (S.xp || 0) % 500;
   const streak = currentStreak();
+  const cMeta = S.courseMeta || { icon: '📘', accent: '', dailyGoal: 20 };
 
   const head = el('div', '', 'deck-head', deck);
-  el('h2', S.folder || 'Genel', '', head);
+  const titleWrap = el('div', '', 'row', head);
+  titleWrap.style.margin = '0';
+  el('h2', `${cMeta.icon} ${S.folder || 'Genel'}`, '', titleWrap);
+  const editCourseBtn = el('button', '✎', 'small', titleWrap);
+  editCourseBtn.type = 'button';
+  editCourseBtn.setAttribute('aria-label', 'Ders simgesi ve günlük hedefi düzenle');
+  editCourseBtn.onclick = () => { courseEditOpen = !courseEditOpen; renderStudioSide(); };
   if (streak) el('span', '🔥 ' + streak + ' gün', 'pill active', head);
   else el('span', 'Seviye ' + lvl, 'pill', head);
 
-  el('div', `Seviye ${lvl} · ${xpMod} / 500 XP`, 'hint mono', deck);
+  if (courseEditOpen) {
+    const cForm = el('div', '', 'bank-card', deck);
+    const iRow = el('div', '', 'row', cForm);
+    COURSE_ICONS.forEach((ic) => {
+      const b = el('button', ic, 'small', iRow);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(ic === cMeta.icon));
+      b.onclick = async () => { await saveCourseMeta({ ...cMeta, icon: ic }); renderStudioSide(); };
+    });
+    const gRow = el('div', '', 'row', cForm);
+    const gLbl = el('label', 'Günlük hedef (soru): ', 'hint', gRow);
+    const gIn = document.createElement('input');
+    gIn.type = 'number';
+    gIn.min = '5';
+    gIn.max = '100';
+    gIn.value = String(cMeta.dailyGoal || 20);
+    gIn.style.width = '70px';
+    gLbl.append(gIn);
+    const sv = el('button', 'Kaydet', 'main', gRow);
+    sv.type = 'button';
+    sv.onclick = async () => {
+      await saveCourseMeta({ ...cMeta, dailyGoal: Number(gIn.value) || 20 });
+      courseEditOpen = false;
+      renderStudioSide();
+    };
+  }
+
+  // Daily Goal Ring SVG + XP progress
+  const todayStart = day(0);
+  const todayDone = (S.sessions || []).filter((s) => (s.ts || 0) >= todayStart).reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+  const goal = Math.max(5, Number(cMeta.dailyGoal) || 20);
+  const ratio = Math.min(1, todayDone / goal);
+  const ringR = 20;
+  const circ = 2 * Math.PI * ringR;
+  const goalRow = el('div', '', 'goal-ring-row', deck);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('class', 'goal-ring');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Günlük hedef: ${todayDone}/${goal} soru`);
+  const bgC = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  bgC.setAttribute('cx', '24'); bgC.setAttribute('cy', '24'); bgC.setAttribute('r', String(ringR));
+  bgC.setAttribute('fill', 'none'); bgC.setAttribute('stroke', 'var(--border)'); bgC.setAttribute('stroke-width', '5');
+  const fgC = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  fgC.setAttribute('cx', '24'); fgC.setAttribute('cy', '24'); fgC.setAttribute('r', String(ringR));
+  fgC.setAttribute('fill', 'none'); fgC.setAttribute('stroke', ratio >= 1 ? 'var(--ok)' : 'var(--accent)');
+  fgC.setAttribute('stroke-width', '5'); fgC.setAttribute('stroke-linecap', 'round');
+  fgC.setAttribute('stroke-dasharray', String(circ));
+  fgC.setAttribute('stroke-dashoffset', String(circ * (1 - ratio)));
+  fgC.setAttribute('transform', 'rotate(-90 24 24)');
+  svg.append(bgC, fgC);
+  const ringTxt = document.createElement('div');
+  el('strong', `Günlük hedef: ${todayDone}/${goal}`, '', ringTxt);
+  el('div', `Seviye ${lvl} · ${xpMod} / 500 XP`, 'hint mono', ringTxt);
+  goalRow.append(svg, ringTxt);
+
   const bar = el('div', '', 'xp-track', deck);
   const fill = document.createElement('i');
   fill.style.width = (xpMod / 5) + '%';
@@ -80,6 +146,8 @@ export function renderStudioSide() {
     b.onclick = go;
   };
   addMode('📊 Ustalık Paneli', () => { $('start').hidden = true; $('game').hidden = false; dashboard(); });
+  addMode('📚 Soru Bankası', () => S.nav.bankManager());
+  addMode('🔀 Ders Karması', () => S.nav.courseMix());
   addMode('🏆 Başarımlar', () => S.nav.achievements());
   addMode('⚡ Son 24 Saat', () => S.nav.cram24h());
   addMode('🗣️ Feynman', () => S.nav.feynman());

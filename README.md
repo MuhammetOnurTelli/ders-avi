@@ -15,13 +15,14 @@ Ders notlarını oyunlu çalışma destelerine dönüştüren modüler PWA çal�
 - `js/rich.js` — Çevrimdışı güvenli kod/matematik/vurgu oluşturucu (`renderRich`, `innerHTML` yok) ve Web Speech API TTS (`0.8x–1.5x`) + Türkçe (`tr-TR`) STT
 - `js/ai.js` — Tam doküman PDF çıkarıcı (`[Sayfa N]` işaretleri, tekrarlı üst/alt bilgi temizliği, sayfa aralığı, isteğe bağlı kanvas OCR), tarama ön ayarları (**Hızlı / Kapsamlı / Tam Tarama**), sınırlı paralellikli çok aşamalı soru bankası üreticisi (canlı ilerleme, `429` geri çekilme, `AbortController`, bölüm bazlı IndexedDB kayıt/kaldığı yerden devam), yakın kopya temizleme (`dedupeQuestions`), konu dengeleme (`balanceAndCapQuestions`), kavram birleştirme (`mergeConceptPairs`) ve çoklu soru türü doğrulaması (`mcq`, `tf`, `cloze`, `compare`, `order`)
 - `js/v3.js` — Sınav Takvimi, Son 24 Saat Hızlı Tekrar, Feynman Modu, Kör Nokta Avcısı, Başarımlar & Canavar Koleksiyonu, tema seçici, `.dersavi.json` deste paylaşımı/içe aktarma, yazdırma ve Komut Paleti (`Ctrl+K` / `Cmd+K`)
-- `js/games.js` — Canavar Savaşı v2, Sınav Simülasyonu + Zayıf Halka Paketi, Macera v2, Bilgi Kartları v2 (Leitner 5 kutu), Eşleştirme v2, Yıldırım v2, Kavram Haritası, Açık Uçlu, Öğretmen, Özet ve Konu Raporu
-- `js/ui.js` — Kütüphane v2 (arama/etiket/sabitleme/dışa aktarma/paylaşma), ders klasörleri, Yapay Zekâ ayarları ve Yedek v2 arayüzü
+- `js/bank.js` — Soru Bankası Yöneticisi (arama, konu/yıldız filtresi, düzenle/sil/yıldızla, yapay zekâ olmadan manuel soru/kavram ekleme) ve notlar arası **Genel Ders Karması** sınavı
+- `js/games.js` — Canavar Savaşı v3 (4 arketip: Zırhlı Golem, Hız İmpi, Kaos Ahtapotu, Hazine Ejderi; kritik seri barı, 4 taktik eşya, uçan hasar), Macera v3 (5 durak türü: Çatışma, Elit, Kamp Ateşi, Gizem, Hazine Sandığı), Sınav Simülasyonu v3 (soru gezinme ızgarası + bayraklama + güven + Zayıf Halka Paketi), Bilgi Kartları v3 (4 butonlu Leitner SR + karıştır/ters/otomatik TTS), Eşleştirme v3 (Dalga Modu + yan yana hata inceleme), Yıldırım v3 (Fever 2x XP + Tek Hata rekoru), Kavram Haritası v3 (bağlı soru sayısı + hızlı quiz), Açık Uçlu v3 (ses girişi + rubrik + çevrimdışı öz kontrol), Öğretmen v3 (5 mod hapı + karta kaydetme)
+- `js/ui.js` — Kütüphane v2, Ders Panosu (özel simge, günlük hedef SVG halkası, Genel Ders Karması, Soru Bankası), Ayarlar çekmecesi ve Yedek v2 arayüzü
 - `js/analytics.js` — Konu Ustalık Paneli (KPI kartları, tıklanabilir ısı haritası, SVG ustalık çubukları, oturum trend grafiği), kalıcı Pomodoro/Sprint sayacı ve Sistem tanılama paneli
 - `js/app.js` — Başlatma, dosya içe aktarma, klavye kısayolları (`Ctrl+K`/`Cmd+K`, `1–4`, `Space`/`Enter`, `E`/`K`/`B`, `Esc`) ve Service Worker kaydı
-- `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi — **21** rota, loopback `Host` kontrolü ve anahtar redaksiyonu)
+- `server.js` — Sıfır bağımlılıklı Windows yerel proxy sunucusu (`127.0.0.1:4173`, katı `STATIC_FILES` listesi — **22** rota, loopback `Host` kontrolü ve anahtar redaksiyonu)
 - `manifest.webmanifest` — PWA tanımı (`any` + `maskable` ikonlar, `orientation: any`, göreli `./` yolları)
-- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v14`, **20** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
+- `sw.js` — Çevrimdışı PWA önbelleği (`ders-avi-v15`, **21** precache dosyası, `/api/` önbellek dışı, çevrimdışı `./index.html` yedeği)
 
 ## PC'de Masaüstü Uygulaması Olarak Çalıştırma (Windows)
 

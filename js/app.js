@@ -12,6 +12,7 @@ import {
   feynman, blindSpotHunter, cram24h, achievementsView, renderPlanner,
   initAccentTheme, initCommandPalette, openPalette, printStudySheet, importShareDeckFile
 } from './v3.js';
+import { bankManager, courseMixQuiz } from './bank.js';
 
 // Register cross-module navigation callbacks
 registerNav({
@@ -34,7 +35,9 @@ registerNav({
   renderPlanner,
   openSettings: openSettingsDrawer,
   syncFocusHud,
-  resumeBank: resumeIncompleteBank
+  resumeBank: resumeIncompleteBank,
+  bankManager,
+  courseMix: courseMixQuiz
 });
 
 function counted() {

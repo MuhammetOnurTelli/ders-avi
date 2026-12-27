@@ -25,6 +25,7 @@ const STATIC_FILES = {
   '/js/rich.js': { file: path.join('js', 'rich.js'), type: 'application/javascript; charset=utf-8' },
   '/js/ai.js': { file: path.join('js', 'ai.js'), type: 'application/javascript; charset=utf-8' },
   '/js/v3.js': { file: path.join('js', 'v3.js'), type: 'application/javascript; charset=utf-8' },
+  '/js/bank.js': { file: path.join('js', 'bank.js'), type: 'application/javascript; charset=utf-8' },
   '/js/games.js': { file: path.join('js', 'games.js'), type: 'application/javascript; charset=utf-8' },
   '/js/ui.js': { file: path.join('js', 'ui.js'), type: 'application/javascript; charset=utf-8' },
   '/js/analytics.js': { file: path.join('js', 'analytics.js'), type: 'application/javascript; charset=utf-8' },
